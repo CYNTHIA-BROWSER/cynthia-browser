@@ -5338,7 +5338,7 @@ html[data-resolved-theme="light"] .bg-aurora::after{opacity:.45}
 
 /* ---------- liquid-metal headings ---------- */
 @keyframes pxmTextFlow{0%{background-position:0% 50%}100%{background-position:240% 50%}}
-.hero h1,.results-head h1{
+.c-wordmark,.nt-wordmark,.hero h1,.results-head h1{
   --pxm-grad:linear-gradient(108deg,#fff 0%,#e8ebff 15%,#adb8ff 30%,#ffffff 45%,#f1e9ff 59%,#9ca8ff 74%,#fff 100%);
   background-image:var(--pxm-grad);
   background-size:250% 100%;
@@ -5348,7 +5348,14 @@ html[data-resolved-theme="light"] .bg-aurora::after{opacity:.45}
   animation:pxmTextFlow 12s linear infinite;
   filter:drop-shadow(0 12px 32px rgba(124,112,255,.30));
 }
+.c-wordmark{animation-duration:13s}
 .results-head h1,.hero h1{animation-duration:16s;filter:drop-shadow(0 8px 24px rgba(124,112,255,.20))}
+.c-wordmark:hover{filter:drop-shadow(0 0 34px rgba(190,198,255,.68)) drop-shadow(0 0 90px rgba(104,120,255,.42))}
+html[data-resolved-theme="light"] .c-wordmark,html[data-resolved-theme="light"] .nt-wordmark{
+  --pxm-grad:linear-gradient(108deg,#0b1020 0%,#2d3277 20%,#5a4bb5 38%,#0e1328 55%,#7d3f94 76%,#111a3a 100%);
+  filter:drop-shadow(0 10px 26px rgba(92,72,180,.16));
+}
+html[data-resolved-theme="light"] .c-wordmark:hover{filter:drop-shadow(0 10px 30px rgba(92,72,180,.26))}
 html[data-resolved-theme="light"] .results-head h1,html[data-resolved-theme="light"] .hero h1{
   --pxm-grad:linear-gradient(108deg,#0b1020 0%,#3d388f 24%,#0b1020 48%,#743b8d 72%,#0b1020 100%);
   filter:drop-shadow(0 8px 22px rgba(80,70,160,.14));
@@ -5405,6 +5412,11 @@ html[data-resolved-theme="light"] .brand-word strong,html[data-resolved-theme="l
 @keyframes pxmDotPop{from{opacity:0;scale:0}to{opacity:1;scale:1}}
 @keyframes pxmDotRing{0%{opacity:.65;scale:1}100%{opacity:0;scale:2.2}}
 
+.c-logo-wrap{position:relative;isolation:isolate;animation:pxmRiseSoft .85s cubic-bezier(.16,1,.3,1) both}
+.c-logo-wrap::before{content:'';position:absolute;left:50%;top:50%;width:min(640px,94vw);height:250px;translate:-50% -50%;border-radius:50%;background:radial-gradient(ellipse,rgba(138,128,255,.26),rgba(255,90,160,.07) 46%,transparent 70%);filter:blur(30px);z-index:-1;pointer-events:none;animation:pxmHaloPulse 8s ease-in-out infinite}
+.c-logo-rule svg{animation:pxmLogoBreathe 5s ease-in-out infinite;transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
+.c-logo-rule:hover svg{transform:rotate(-14deg) scale(1.18)}
+.c-sub{animation:pxmRiseSoft .8s .12s cubic-bezier(.16,1,.3,1) both}
 
 .c-search{position:relative;animation:pxmRiseSoft .82s .1s cubic-bezier(.16,1,.3,1) both;transition:box-shadow .35s ease,border-color .3s ease}
 .c-search>*{position:relative;z-index:2}
@@ -5634,16 +5646,13 @@ html[data-resolved-theme="light"] .c-chat-fab{box-shadow:0 16px 36px -18px rgba(
 .nt-shortcut:hover{transform:translateY(-5px) scale(1.035);box-shadow:0 18px 38px -18px rgba(var(--accent-rgb),.58)}
 .nt-sc-icon{transition:transform .34s cubic-bezier(.34,1.56,.64,1),box-shadow .3s!important}
 .nt-shortcut:hover .nt-sc-icon{transform:scale(1.1) rotate(-4deg);box-shadow:0 0 22px -6px rgba(var(--accent-rgb),.65)}
+.newtab-view .nt-wordmark{animation:pxmTextFlow 13s linear infinite}
 
 /* ---------- scroll progress hairline ---------- */
 #pxm-scroll{position:fixed;left:0;top:0;height:2px;width:0;z-index:2147483400;border-radius:0 2px 2px 0;background:linear-gradient(90deg,var(--accent),var(--accent-2),#7dd3fc);box-shadow:0 0 12px rgba(var(--accent-rgb),.75);pointer-events:none;opacity:0;transition:opacity .3s ease;will-change:width}
 #pxm-scroll.on{opacity:.95}
 html[data-motion="reduce"] #pxm-scroll,html[data-perf="low"] #pxm-scroll{display:none}
 @media (prefers-reduced-motion:reduce){#pxm-scroll{display:none}}
-
-/* keep the hero wordmark lockup still */
-.c-wordmark,.c-wordmark:hover{transform:none!important}
-.c-logo-wrap:hover .c-logo-rule svg{transform:none!important}
 `;
 
 const THEME_BOOT_JS = `(function(){try{
@@ -14552,7 +14561,7 @@ function v8CacheShell(){
   var urls=['/','/library','/tools','/manifest.webmanifest','/icon.svg'];
   return caches.keys().then(function(keys){
     var shell=null;for(var i=0;i<keys.length;i++){if(keys[i].indexOf('proxy-shell-')===0){shell=keys[i];break;}}
-    return caches.open(shell||'proxy-shell-v18');
+    return caches.open(shell||'proxy-shell-v19');
   }).then(function(cache){
     return Promise.all(urls.map(function(u){
       return fetch(u,{cache:'reload'}).then(function(r){if(r&&r.ok)return cache.put(u,r.clone());}).catch(function(){});
