@@ -6108,7 +6108,7 @@ document.addEventListener('keydown',function(e){
   if(e.key==='/'&&!/^(input|textarea|select)$/.test(tag)&&!(ae&&ae.isContentEditable)&&!(e.ctrlKey||e.metaKey||e.altKey)){var q=document.querySelector('input[name=q]');if(q){e.preventDefault();q.focus();if(q.select)q.select();}}
 });
 try{applyTheme();applyAccent();applyA11y();syncStars();}catch(e){}
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{scope:'/'}).then(function(reg){window.__cynthiaSW=reg;function ready(w){if(!w||!window.PX||!PX.toast)return;PX.toast('Update ready — refresh to load the new Cynthia Browser',{duration:9000,undoLabel:'Refresh',undo:function(){try{w.postMessage({type:'SKIP_WSummaryTING'});}catch(e){}setTimeout(function(){location.reload();},120);}});}if(reg.waiting&&navigator.serviceWorker.controller)ready(reg.waiting);reg.addEventListener('updatefound',function(){var nw=reg.installing;if(!nw)return;nw.addEventListener('statechange',function(){if(nw.state==='installed'&&navigator.serviceWorker.controller)ready(nw);});});}).catch(function(){});});}
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{scope:'/'}).then(function(reg){window.__cynthiaSW=reg;var announced=null;function skipWaiting(w){try{w.postMessage({type:'SKIP_WAITING'});}catch(e){}}function ready(w){if(!w||w===announced)return;announced=w;if(!window.PX||!PX.toast){skipWaiting(w);return;}PX.toast('Update ready — refresh to load the new Cynthia Browser',{duration:9000,undoLabel:'Refresh',undo:function(){skipWaiting(w);var done=false;var go=function(){if(done)return;done=true;location.reload();};try{navigator.serviceWorker.addEventListener('controllerchange',go,{once:true});}catch(e){}setTimeout(go,800);}});}if(reg.waiting&&navigator.serviceWorker.controller)skipWaiting(reg.waiting);reg.addEventListener('updatefound',function(){var nw=reg.installing;if(!nw)return;nw.addEventListener('statechange',function(){if(nw.state==='installed'&&navigator.serviceWorker.controller)ready(nw);});});}).catch(function(){});});}
 })();
 `;
 
@@ -14561,7 +14561,7 @@ function v8CacheShell(){
   var urls=['/','/library','/tools','/manifest.webmanifest','/icon.svg'];
   return caches.keys().then(function(keys){
     var shell=null;for(var i=0;i<keys.length;i++){if(keys[i].indexOf('proxy-shell-')===0){shell=keys[i];break;}}
-    return caches.open(shell||'proxy-shell-v19');
+    return caches.open(shell||'proxy-shell-v20');
   }).then(function(cache){
     return Promise.all(urls.map(function(u){
       return fetch(u,{cache:'reload'}).then(function(r){if(r&&r.ok)return cache.put(u,r.clone());}).catch(function(){});
