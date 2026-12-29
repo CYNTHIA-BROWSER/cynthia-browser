@@ -334,18 +334,21 @@ extractive sentence scoring.
   fallback. Offline-saved articles live in the Cache API; proxied pages, APIs, summaries and downloads
   are never intercepted.
 - **v6 performance notes.** The shell's BASE/PREMIUM CSS and JS kernel are extracted at build
-  time into content-hashed, minified, immutable assets (`cynthia-shell.*`, `cynthia-browser.*`)
-  so HTML stays small and repeat navigations hit browser/CDN cache; only the tiny theme boot
-  script stays inline. The `cynthia-v6` layer is external, deferred and immutable-cached. The
-  injected proxy toolbar is also served as a hashed same-origin asset instead of ~25 KB of inline
-  JS per proxied page. On Node/Render, static files are precompressed (br/gzip) in memory and
-  compressible dynamic responses stream through gzip. Proxied HTML is still fetched fully into
-  memory before rewriting (Workers `HTMLRewriter` streaming rewrite is not wired in yet), and
-  summary interactions use a cancellable request plus a cached result. Screenshot/PDF/QR caches
-  are per-isolate bounded memory (no R2 bucket is bound); Cloudflare cache rules are recommended
-  for static assets (see `public/_headers`), while private/proxied HTML stays uncached by CDN
-  unless cacheable by the in-isolate cookie-safe cache. True per-site wildcard origin isolation
-  still needs the custom domain + wildcard DNS.
+  time into content-hashed, immutable assets (`cynthia-shell.*`, `cynthia-browser.*`), minified
+  by lightningcss (Rust) and esbuild (Go). The proxy runtime and toolbar are also build-time
+  hashed assets (`cynthia-runtime.*`, `cynthia-toolbar.*`) shared and cached across every proxied
+  site; a proxied page only injects a tiny `window.__PROXY_CONFIG__` object plus script tags.
+  Only the tiny theme boot script stays inline. The `cynthia-v6` layer is external, deferred and
+  immutable-cached. Builds emit precompressed Brotli (q11) + gzip (q9) sidecars for Render,
+  where Node preloads static assets into memory at startup and streams compressible dynamic
+  responses with Brotli/gzip. Shell pages use public short-lived cache headers, `Link` preloads
+  and service-worker stale-while-revalidate for instant warm loads. Proxied HTML is still fetched
+  fully into memory before rewriting (Workers `HTMLRewriter` streaming rewrite is not wired in
+  yet), and summary interactions use a cancellable request plus a cached result. Screenshot/PDF/QR
+  caches are per-isolate bounded memory (no R2 bucket is bound); Cloudflare cache rules are
+  recommended for static assets (see `public/_headers`), while private/proxied HTML stays
+  uncached by CDN unless cacheable by the in-isolate cookie-safe cache. True per-site wildcard
+  origin isolation still needs the custom domain + wildcard DNS.
 - **Rate limits** are per isolate and best effort (see above), not a hard global quota.
 - **Share cards** in memory disappear on restart/cold start; use KV (Workers) for durable
   cards. `store` / `persisted` fields in `/api/share` tell you which backend was used.

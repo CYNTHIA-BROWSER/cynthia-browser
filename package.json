@@ -20,5 +20,9 @@
   },
   "dependencies": {
     "qrcode-generator": "^2.0.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "lightningcss": "^1.33.0"
   }
 }

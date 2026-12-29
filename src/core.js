@@ -30,6 +30,20 @@ const HAS_EXTERNAL_SHELL = !!(ASSET_SHELL_CSS_FILE && ASSET_SHELL_JS_FILE && ASS
 const ASSET_SHELL_CSS = HAS_EXTERNAL_SHELL ? '/assets/' + ASSET_SHELL_CSS_FILE : ASSET_CSS;
 const ASSET_SHELL_JS = HAS_EXTERNAL_SHELL ? '/assets/' + ASSET_SHELL_JS_FILE : ASSET_JS;
 const ASSET_SHELL_BROWSER_JS = HAS_EXTERNAL_SHELL ? '/assets/' + ASSET_SHELL_BROWSER_JS_FILE : ASSET_JS;
+const ASSET_RUNTIME_JS_FILE = ASSET_FILES.runtimeJs || '';
+const ASSET_TOOLBAR_JS_FILE = ASSET_FILES.toolbarJs || '';
+
+function shellPreloadLink({ browser = false } = {}) {
+  const links = [];
+  if (HAS_EXTERNAL_SHELL) {
+    links.push(`<${ASSET_SHELL_CSS}?v=${ASSET_VERSION}>; rel=preload; as=style`);
+    links.push(`<${ASSET_SHELL_JS}?v=${ASSET_VERSION}>; rel=preload; as=script`);
+    if (browser) links.push(`<${ASSET_SHELL_BROWSER_JS}?v=${ASSET_VERSION}>; rel=preload; as=script`);
+  }
+  links.push(`<${ASSET_CSS}?v=${ASSET_VERSION}>; rel=preload; as=style`);
+  links.push(`<${ASSET_JS}?v=${ASSET_VERSION}>; rel=preload; as=script`);
+  return links.join(', ');
+}
 
 /* v6 performance layer: bounded in-isolate caches + in-flight request dedupe. */
 const HOME_CACHE_TTL = 30000;
@@ -106,7 +120,7 @@ function htmlResponseMemo(request, html, extraHeaders = {}) {
   return htmlResponse(html, 200, headers);
 }
 
-async function cachedHtml(request, key, ttlMs, cacheControl, produce) {
+async function cachedHtml(request, key, ttlMs, cacheControl, produce, extraHeaders = {}) {
   const hit = cacheGet(pageCache, key, ttlMs);
   let html;
   let etag;
@@ -130,7 +144,7 @@ async function cachedHtml(request, key, ttlMs, cacheControl, produce) {
       headers: { etag, 'cache-control': cacheControl || 'no-cache' },
     });
   }
-  return htmlResponse(html, 200, { 'cache-control': cacheControl, etag });
+  return htmlResponse(html, 200, { 'cache-control': cacheControl, etag, ...extraHeaders });
 }
 
 function recordVital(sample) {
@@ -912,8 +926,19 @@ function shouldBlockTrackerTag(rawTag, tagName, base, extraBlock = [], builtInTr
   return false;
 }
 
+const closeTagRegexCache = new Map();
+
+function closeTagRegex(tagName) {
+  let re = closeTagRegexCache.get(tagName);
+  if (!re) {
+    re = new RegExp('</' + tagName + '\\s*>', 'gi');
+    if (closeTagRegexCache.size < 32) closeTagRegexCache.set(tagName, re);
+  }
+  return re;
+}
+
 function skipElement(src, tagName, from) {
-  const re = new RegExp('</' + tagName + '\\s*>', 'gi');
+  const re = closeTagRegex(tagName);
   re.lastIndex = from;
   const m = re.exec(src);
   return m ? m.index + m[0].length : null;
@@ -961,7 +986,12 @@ function readSiteRules(request, siteKey) {
     const base = baseSiteKey(siteKey);
     if (base && base !== siteKey) names.push(siteRuleCookieName(base));
     for (const name of names) {
-      const m = raw.match(new RegExp('(?:^|;\\s*)' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'));
+      let re = closeTagRegexCache.get('rule:' + name);
+      if (!re) {
+        re = new RegExp('(?:^|;\\s*)' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)');
+        if (closeTagRegexCache.size < 32) closeTagRegexCache.set('rule:' + name, re);
+      }
+      const m = raw.match(re);
       if (m && m[1]) {
         const parsed = JSON.parse(decodeURIComponent(m[1]));
         if (parsed && typeof parsed === 'object') return parsed;
@@ -1130,7 +1160,7 @@ export function rewriteHtml(html, targetUrl, options = {}) {
     const rawTextTag = tagName === 'script' || tagName === 'style' || tagName === 'textarea' || tagName === 'title' || tagName === 'xmp';
     if (!rawTextTag || selfClosing) continue;
 
-    const closeRe = new RegExp('</' + tagName + '\\s*>', 'gi');
+    const closeRe = closeTagRegex(tagName);
     closeRe.lastIndex = i;
     const closeMatch = closeRe.exec(src);
     const contentEnd = closeMatch ? closeMatch.index : src.length;
@@ -1181,14 +1211,24 @@ export function rewriteHtml(html, targetUrl, options = {}) {
   // Inject the runtime as early as possible so page scripts see the shims.
   const cookiePrefix = options.cookiePrefix || '';
   const siteKey = options.siteKey || siteKeyFromUrl(targetUrl);
-  const runtimeScript = `<script data-proxy="runtime">${buildRuntimeScript(targetUrl, cookiePrefix, {
-    trackers: blockTrackers,
-    blockedCount,
-    blockedUrls,
-    rules,
-    siteKey,
-    extraBlockHosts,
-  })}</script>`;
+  const runtimeAsset = getProxyRuntimeAsset();
+  const runtimeConfig = {
+    t: targetUrl,
+    cp: cookiePrefix,
+    site: siteKey,
+    rules: rules && typeof rules === 'object' ? rules : {},
+  };
+  if (blockTrackers === false) runtimeConfig.trackers = false;
+  if (blockedCount) runtimeConfig.blocked = blockedCount;
+  if (blockedUrls.length) runtimeConfig.blockedList = blockedUrls;
+  if (extraBlockHosts.length) runtimeConfig.extra = extraBlockHosts;
+  const runtimeConfigJson = JSON.stringify(runtimeConfig)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  const runtimeScript = `<script data-proxy="config">window.__PROXY_CONFIG__=${runtimeConfigJson};</script><script data-proxy="runtime" src="${runtimeAsset.path}"></script>`;
   const extraHead = textOnly ? `<style data-proxy="text-only">${TEXT_ONLY_CSS}</style>` : '';
   const headOpen = out.match(/<head\b[^>]*>/i);
   if (headOpen && headOpen.index !== undefined) {
@@ -1212,19 +1252,14 @@ export function rewriteHtml(html, targetUrl, options = {}) {
   return out;
 }
 
-function buildRuntimeScript(targetUrl, cookiePrefix, options = {}) {
-  const trackers = options.trackers !== false;
-  const blockedCount = Number(options.blockedCount) || 0;
-  const blockedUrls = Array.isArray(options.blockedUrls) ? options.blockedUrls.slice(0, 40) : [];
-  const rules = options.rules && typeof options.rules === 'object' ? options.rules : {};
-  const siteKey = options.siteKey || '';
-  const extraBlockHosts = Array.isArray(options.extraBlockHosts)
-    ? options.extraBlockHosts.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean).slice(0, 200)
-    : [];
+export function buildRuntimeScript() {
   return `(function(){
+function __cynthiaRuntimeMain(){
 "use strict";
 try{var _sc=document.createElement("style");_sc.id="__cynthia_scroll_css";_sc.textContent="html,body,*{scrollbar-width:none!important;-ms-overflow-style:none!important}html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar,*::before,*::after{width:0!important;height:0!important;display:none!important;background:transparent!important}";(document.head||document.documentElement).appendChild(_sc);}catch(e){}
-var T=${jsString(targetUrl)},CP=${jsString(cookiePrefix)},P="/p/",O=location.origin,ST=${jsString(siteKey)};
+var CFG={};try{CFG=window.__PROXY_CONFIG__||(window.parent&&window.parent!==window&&window.parent.__PROXY_CONFIG__)||{};}catch(e){}
+try{if(!window.__PROXY_CONFIG__&&CFG&&CFG.t)window.__PROXY_CONFIG__=CFG;if(!window.__cynthiaRuntimeText)window.__cynthiaRuntimeText="("+__cynthiaRuntimeMain.toString()+")();";}catch(e){}
+var T=CFG.t||location.href,CP=CFG.cp||"",P="/p/",O=location.origin,ST=CFG.site||"";
 var T0=null;try{T0=new URL(T);}catch(e){}
 var TO=T0?T0.origin:"";
 var cleanDoc=!!(TO&&TO!==O&&(location.pathname.indexOf(P)===0||location.search.indexOf("__cynthia=")>=0));
@@ -1234,12 +1269,13 @@ function cleanUrl(abs){
   return abs.pathname+(parts.length?"?"+parts.join("&")+"&":"?")+"__cynthia="+encodeURIComponent(TO)+abs.hash;
 }
 if(cleanDoc&&T0){try{history.replaceState(history.state,"",cleanUrl(T0));}catch(e){}}
-var RULES={};try{RULES=JSON.parse(${jsString(JSON.stringify(rules))})||{};}catch(e){RULES={};}
+var RULES={};try{if(CFG.rules&&typeof CFG.rules==="object")RULES=Object.assign({},CFG.rules);}catch(e){RULES={};}
 try{var _lr=JSON.parse(localStorage.getItem("px_site_rules_v1")||"{}");var _kh=(T0?T0.hostname:location.hostname).toLowerCase();var _bk=_kh.split(".").slice(-2).join(".");if(_lr&&(_lr[_kh]||_lr[_bk])){var _rr=_lr[_kh]||_lr[_bk];Object.keys(_rr).forEach(function(k){if(RULES[k]===undefined)RULES[k]=_rr[k];});}}catch(e){}
-var TRK=${trackers ? `new RegExp(${jsString(TRACKER_HOST_REGEX_SOURCE)},${jsString(TRACKER_HOST_REGEX_FLAGS)})` : 'null'};
-if(RULES.trackers===false)TRK=null;
-var XBK=${JSON.stringify(extraBlockHosts)};
-window.__PROXY_TARGET__=T;window.__PROXY_SITE__=ST;window.__PROXY_BLOCKED__=${blockedCount};window.__PROXY_BLOCKED_LIST__=${JSON.stringify(blockedUrls)};window.__PROXY_CP__=CP;window.__PROXY_RULES__=RULES;
+var TRK=new RegExp(${jsString(TRACKER_HOST_REGEX_SOURCE)},${jsString(TRACKER_HOST_REGEX_FLAGS)});
+if(RULES.trackers===false||CFG.trackers===false)TRK=null;
+var XBK=[];try{if(CFG.extra&&CFG.extra.length)XBK=CFG.extra.slice(0,200);}catch(e){}
+var _bl=[];try{if(CFG.blockedList&&CFG.blockedList.length)_bl=CFG.blockedList.slice(0,40);}catch(e){}
+window.__PROXY_TARGET__=T;window.__PROXY_SITE__=ST;window.__PROXY_BLOCKED__=Number(CFG.blocked)||0;window.__PROXY_BLOCKED_LIST__=_bl;window.__PROXY_CP__=CP;window.__PROXY_RULES__=RULES;
 function bump(u){window.__PROXY_BLOCKED__=(window.__PROXY_BLOCKED__||0)+1;try{if(u&&window.__PROXY_BLOCKED_LIST__&&window.__PROXY_BLOCKED_LIST__.length<80)window.__PROXY_BLOCKED_LIST__.push(String(u).slice(0,300));}catch(e){}try{window.dispatchEvent(new CustomEvent("px-blocked"));}catch(e){}}
 try{if(RULES.images===false){var _ir=document.createElement("style");_ir.id="__cynthia_noimg_css";_ir.textContent="img,picture,video{display:none!important}html body *{background-image:none!important}";(document.head||document.documentElement).appendChild(_ir);}}catch(e){}
 if(RULES.autoplay===false){try{var _ug=false;["pointerdown","keydown","touchstart"].forEach(function(n){window.addEventListener(n,function(){_ug=true;},{once:true,capture:true});});var _mp=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){if(!_ug){try{this.pause();}catch(e){}return Promise.reject(new Error("Autoplay disabled by Cynthia Browser"));}return _mp.apply(this,arguments);};window.addEventListener("play",function(e){if(!_ug&&e&&e.target&&e.target.pause){try{e.target.pause();}catch(err){}}},true);}catch(e){}}
@@ -1388,7 +1424,7 @@ function installFrameRuntime(el,knownWin){
     var already=false;try{already=w.__PROXY_TARGET__!==undefined;}catch(e){return;}
     if(already)return;
     var srcText=frameRuntimeSource();if(!srcText)return;
-    try{w.__cynthiaRuntimeText=srcText;}catch(e){}
+    try{w.__cynthiaRuntimeText=srcText;w.__PROXY_CONFIG__=window.__PROXY_CONFIG__;}catch(e){}
     try{w.eval(srcText);}catch(e){}
   }catch(e){}
 }
@@ -1763,6 +1799,9 @@ try{
     if(document.documentElement)obs.observe(document.documentElement,{childList:true,subtree:true});
   }
 }catch(e){}
+}
+window.__cynthiaRuntimeText="("+__cynthiaRuntimeMain.toString()+")();";
+__cynthiaRuntimeMain();
 })();`;
 }
 
@@ -1809,7 +1848,7 @@ try{if(self.WebSocket){var _WS=self.WebSocket;var PXWS=function(url,protocols){
 `;
 }
 
-function buildToolbarScript() {
+export function buildToolbarScript() {
   return `(function(){
 function init(){
   if(window.top!==window.self)return;
@@ -2061,14 +2100,36 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 }
 
 let proxyToolbarAssetCache = null;
+let proxyRuntimeAssetCache = null;
 
 function getProxyToolbarAsset() {
   if (!proxyToolbarAssetCache) {
-    const js = buildToolbarScript();
-    const rev = fnv1a(js).toString(16).padStart(8, '0');
-    proxyToolbarAssetCache = { js, rev, path: '/__cynthia/toolbar.' + rev + '.js' };
+    const js = ASSET_TOOLBAR_JS_FILE ? '' : buildToolbarScript();
+    const rev = fnv1a(js || ASSET_TOOLBAR_JS_FILE).toString(16).padStart(8, '0');
+    const dynamicPath = '/__cynthia/toolbar.' + rev + '.js';
+    proxyToolbarAssetCache = {
+      js,
+      rev,
+      path: ASSET_TOOLBAR_JS_FILE ? '/assets/' + ASSET_TOOLBAR_JS_FILE : dynamicPath,
+      dynamicPath,
+    };
   }
   return proxyToolbarAssetCache;
+}
+
+function getProxyRuntimeAsset() {
+  if (!proxyRuntimeAssetCache) {
+    const js = ASSET_RUNTIME_JS_FILE ? '' : buildRuntimeScript();
+    const rev = fnv1a(js || ASSET_RUNTIME_JS_FILE).toString(16).padStart(8, '0');
+    const dynamicPath = '/__cynthia/runtime.' + rev + '.js';
+    proxyRuntimeAssetCache = {
+      js,
+      rev,
+      path: ASSET_RUNTIME_JS_FILE ? '/assets/' + ASSET_RUNTIME_JS_FILE : dynamicPath,
+      dynamicPath,
+    };
+  }
+  return proxyRuntimeAssetCache;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -15820,7 +15881,7 @@ ${HAS_EXTERNAL_SHELL ? `<link rel="stylesheet" href="${ASSET_SHELL_CSS}?v=${ASSE
 <div class="offline-ribbon" id="px-offline-ribbon" role="status" hidden><span class="orb"></span><span>Offline — showing saved items</span></div>
 ${content}
 ${dock ? MOBILE_DOCK_HTML : ''}
-${HAS_EXTERNAL_SHELL ? `<script src="${ASSET_SHELL_JS}?v=${ASSET_VERSION}"></script>${scriptSrc ? `<script src="${escapeAttr(scriptSrc)}"></script>` : ''}` : `<script>${APP_JS}${IP_CHIP_JS}${PREMIUM_JS}</script>`}
+${HAS_EXTERNAL_SHELL ? `<script src="${ASSET_SHELL_JS}?v=${ASSET_VERSION}"${scriptSrc && !script ? ' defer' : ''}></script>${scriptSrc ? `<script src="${escapeAttr(scriptSrc)}"${!script ? ' defer' : ''}></script>` : ''}` : `<script>${APP_JS}${IP_CHIP_JS}${PREMIUM_JS}</script>`}
 ${script ? `<script>${script}</script>` : ''}
 <script src="${ASSET_JS}?v=${ASSET_VERSION}" defer></script>
 </body>
@@ -16845,7 +16906,7 @@ function htmlResponse(html, status = 200, extraHeaders = {}) {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      link: `<${ASSET_CSS}?v=${ASSET_VERSION}>; rel=preload; as=style, <${ASSET_JS}?v=${ASSET_VERSION}>; rel=preload; as=script`,
+      link: shellPreloadLink(),
       ...extraHeaders,
     },
   });
@@ -18750,8 +18811,19 @@ export async function handleRequest(request, options = {}) {
 
     if (path.startsWith('/__cynthia/')) {
       const toolbarAsset = getProxyToolbarAsset();
-      if (path === toolbarAsset.path) {
-        return new Response(method === 'HEAD' ? null : toolbarAsset.js, {
+      const runtimeAsset = getProxyRuntimeAsset();
+      if (path === toolbarAsset.dynamicPath) {
+        return new Response(method === 'HEAD' ? null : toolbarAsset.js || buildToolbarScript(), {
+          status: 200,
+          headers: {
+            'content-type': 'application/javascript; charset=utf-8',
+            'cache-control': 'public, max-age=31536000, immutable',
+            'x-content-type-options': 'nosniff',
+          },
+        });
+      }
+      if (path === runtimeAsset.dynamicPath) {
+        return new Response(method === 'HEAD' ? null : runtimeAsset.js || buildRuntimeScript(), {
           status: 200,
           headers: {
             'content-type': 'application/javascript; charset=utf-8',
@@ -18873,13 +18945,15 @@ export async function handleRequest(request, options = {}) {
       }
     }
 
+    const shellCacheControl = getAccessKey(options.env) ? 'no-cache' : 'public, max-age=30, stale-while-revalidate=300';
     if (path === '/' || path === '/index.html' || path === '/browser' || path === '/home') {
       return await cachedHtml(
         request,
         'home:' + runtime,
         HOME_CACHE_TTL,
-        'no-cache',
-        () => renderHome({ runtime })
+        shellCacheControl,
+        () => renderHome({ runtime }),
+        { link: shellPreloadLink({ browser: true }) }
       );
     }
     if (path === '/search') return await handleSearch(request, url, options);
@@ -18889,7 +18963,7 @@ export async function handleRequest(request, options = {}) {
         request,
         'library:' + runtime,
         60000,
-        'no-cache',
+        shellCacheControl,
         () => renderLibraryPage({ runtime })
       );
     }
@@ -18898,7 +18972,7 @@ export async function handleRequest(request, options = {}) {
         request,
         'tools:' + runtime + ':' + url.origin,
         60000,
-        'no-cache',
+        shellCacheControl,
         () => renderToolsPage({ runtime, origin: url.origin, features })
       );
     }
@@ -19009,7 +19083,8 @@ export async function handleRequest(request, options = {}) {
             url: targetUrl,
             runtime,
             features: { summary: true },
-          })
+          }),
+        { link: shellPreloadLink() }
       );
     }
     if (path === '/read' || path === '/read/') {

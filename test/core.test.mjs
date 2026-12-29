@@ -131,8 +131,10 @@ test('rewriteHtml rewrites links, assets, forms, srcset, inline styles and SVG',
   assert.match(out, /<path d="M0 0h10v10z" \/><circle cx="5" cy="5" r="4" \/>/);
   assert.match(out, /content="5; url=\/p\/https:\/\/example\.com\/next"/);
   assert.match(out, /<iframe src="\/p\/https:\/\/embed\.example\.com\/widget">/);
-  assert.match(out, /window\.__PROXY_TARGET__=T/);
-  assert.match(out, /<script data-proxy="toolbar" src="\/__cynthia\/toolbar\.[0-9a-f]{8}\.js"><\/script>/);
+  assert.match(out, /window\.__PROXY_CONFIG__=/);
+  assert.match(out, /"t":"https:\/\/example\.com\/dir\/page\.html"/);
+  assert.match(out, /<script data-proxy="runtime" src="\/assets\/cynthia-runtime\.[0-9a-f]{8,12}\.js"><\/script>/);
+  assert.match(out, /<script data-proxy="toolbar" src="\/assets\/cynthia-toolbar\.[0-9a-f]{8,12}\.js"><\/script>/);
   assert.ok(out.indexOf('data-proxy="runtime"') < out.indexOf('app.js'));
 });
 
@@ -146,19 +148,27 @@ test('rewriteHtml does not inject the toolbar when asked not to', () => {
 
 test('rewriteHtml handles markup without a head or body', () => {
   const out = rewriteHtml('<a href="/x">x</a>', 'https://example.com/dir/');
-  assert.match(out, /^<script data-proxy="runtime">/);
+  assert.match(out, /^<script data-proxy="config">/);
+  assert.match(out, /data-proxy="runtime"/);
   assert.match(out, /href="\/p\/https:\/\/example\.com\/x"/);
   assert.match(out, /data-proxy="toolbar"/);
 });
 
-test('external toolbar asset is served with immutable caching', async () => {
+test('external runtime and toolbar assets are emitted as immutable build assets', async () => {
   const out = rewriteHtml('<html><head><title>x</title></head><body>ok</body></html>', 'https://example.com/');
-  const match = out.match(/src="(\/__cynthia\/toolbar\.[0-9a-f]{8}\.js)"/);
-  assert.ok(match);
-  const res = await handleRequest(new Request('https://proxy.example' + match[1]), { runtime: 'Test' });
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get('cache-control'), /immutable/);
-  assert.match(await res.text(), /__proxy_bar__/);
+  const manifest = JSON.parse(readFileSync(new URL('../public/assets/build-manifest.json', import.meta.url), 'utf8'));
+  const toolbarMatch = out.match(/src="(\/assets\/cynthia-toolbar\.[0-9a-f]{8,12}\.js)"/);
+  const runtimeMatch = out.match(/src="(\/assets\/cynthia-runtime\.[0-9a-f]{8,12}\.js)"/);
+  assert.ok(toolbarMatch);
+  assert.ok(runtimeMatch);
+  assert.equal(toolbarMatch[1], '/assets/' + manifest.assets.toolbarJs.hashed);
+  assert.equal(runtimeMatch[1], '/assets/' + manifest.assets.runtimeJs.hashed);
+  const toolbar = readFileSync(new URL('../public' + toolbarMatch[1], import.meta.url), 'utf8');
+  const runtime = readFileSync(new URL('../public' + runtimeMatch[1], import.meta.url), 'utf8');
+  assert.match(toolbar, /__proxy_bar__/);
+  assert.match(runtime, /__PROXY_CONFIG__/);
+  assert.match(runtime, /__cynthiaRuntimeText/);
+  assert.match(manifest.assets.toolbarJs.cspHash, /^'sha256-/);
 });
 
 test('parseBingResults decodes Bing redirect links and extracts snippets', () => {
@@ -327,7 +337,7 @@ test('handleRequest proxies HTML/CSS and isolates cookies per target host', asyn
     assert.equal(cookies[1], `${prefixA}theme=dark; SameSite=Lax; Path=/`);
     const body = await res.text();
     assert.match(body, /href="\/p\/https:\/\/site-a\.example\/next"/);
-    assert.match(body, /window\.__PROXY_TARGET__=T/);
+    assert.match(body, /window\.__PROXY_CONFIG__=/);
 
     const upstreamCall = calls.find((c) => c.url === 'https://site-a.example/');
     const sentCookie = upstreamCall.init.headers.get('cookie');
@@ -463,7 +473,7 @@ function testHeaders(n, extra = {}) {
 }
 
 function stripInjectedScripts(html) {
-  return String(html).replace(/<script\b[^>]*data-proxy="(?:runtime|toolbar)"[^>]*>[\s\S]*?<\/script>/gi, '');
+  return String(html).replace(/<script\b[^>]*data-proxy="(?:config|runtime|toolbar)"[^>]*>[\s\S]*?<\/script>/gi, '');
 }
 
 test('rewriteHtml blocks trackers, strips upstream CSP, and supports text-only mode', () => {
@@ -478,7 +488,7 @@ test('rewriteHtml blocks trackers, strips upstream CSP, and supports text-only m
     <script>window.siteScript = 1;</script>
   </body></html>`;
   const out = rewriteHtml(html, 'https://example.com/', { cookiePrefix: cookiePrefixFor('https://example.com') });
-  assert.match(out, /window\.__PROXY_BLOCKED__=2;/);
+  assert.match(out, /"blocked":2/);
   assert.doesNotMatch(stripInjectedScripts(out), /Content-Security-Policy/);
   const visible = stripInjectedScripts(out);
   assert.doesNotMatch(visible, /googletagmanager|google-analytics/);
@@ -1037,7 +1047,7 @@ test('v6 shell references external cached assets, supports ETag/304 and edge cac
   assert.match(html, /\/assets\/cynthia-v6\.[0-9a-f]+\.css\?v=6\.0\.0-/);
   assert.match(html, /\/assets\/cynthia-v6\.[0-9a-f]+\.js\?v=6\.0\.0-/);
   assert.match(html, /rel="preload"/);
-  assert.match(res.headers.get('cache-control') || '', /no-cache/);
+  assert.match(res.headers.get('cache-control') || '', /public, max-age=30/);
   const etag = res.headers.get('etag');
   assert.ok(etag && etag.startsWith('"'));
   const notModified = await handleRequest(

@@ -6,10 +6,12 @@
  *  - NEVER caches or intercepts proxied pages (/p/, /text/, /read/), APIs,
  *    downloads, screenshots, summaries or search responses.
  */
-const SHELL_CACHE = 'proxy-shell-v22';
+const SHELL_CACHE = 'proxy-shell-v23';
 const OFFLINE_CACHE = 'proxy-offline-v5';
 const SHELL_URLS = [
+  '/',
   '/library',
+  '/tools',
   '/manifest.webmanifest?v=4',
   '/icon.svg',
   '/favicon.svg?v=4',
@@ -92,30 +94,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Library shell + manifest: stale-while-revalidate.
-  if (p === '/library' || p === '/manifest.webmanifest') {
-    event.respondWith(staleWhileRevalidate(req));
-    return;
-  }
-
-  // App entry navigation: network-first, offline fallback to cached library.
-  if (req.mode === 'navigate' && (p === '/' || p === '/index.html')) {
+  // App shell navigations + manifest: stale-while-revalidate for instant warm loads.
+  if (p === '/' || p === '/index.html' || p === '/library' || p === '/tools' || p === '/manifest.webmanifest') {
     event.respondWith(
       (async () => {
-        try {
-          return await fetch(req);
-        } catch (err) {
+        const res = await staleWhileRevalidate(req);
+        if (res && res.status === 503 && (p === '/' || p === '/index.html')) {
           const cache = await caches.open(SHELL_CACHE);
-          const lib = await cache.match('/library');
-          return (
-            lib ||
-            new Response('You are offline. Reconnect once to cache the Library for offline use.', {
-              status: 503,
-              headers: { 'content-type': 'text/plain; charset=utf-8' },
-            })
-          );
+          return (await cache.match('/library')) || res;
         }
+        return res;
       })()
     );
+    return;
   }
 });
