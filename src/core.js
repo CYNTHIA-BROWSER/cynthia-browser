@@ -10850,7 +10850,7 @@ function cMountStars(cv,doc,win,standalone){
   var ctx=cv.getContext('2d');if(!ctx)return;
   var reduce=false;try{reduce=!!(win.matchMedia&&win.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch(e){}
   function nextRAF(fn){try{return (win.requestAnimationFrame||window.requestAnimationFrame)(fn);}catch(e){return 0;}}
-  var W=0,H=0,DPR=1,lastW=0,lastH=0,lastDPR=0,stars=[],nodes=[],trail=[],ripples=[],shooters=[],nextShoot=0,raf=0;
+  var W=0,H=0,DPR=1,lastW=0,lastH=0,lastDPR=0,stars=[],nodes=[],trail=[],ripples=[],shooters=[],nextShoot=0,raf=0,lastT=0;
   var ptr={x:0,y:0,cx:0,cy:0,active:false};
   function build(){
     var count=Math.round(Math.max(60,Math.min(130,(W*H)/11000)));stars=[];
@@ -10913,7 +10913,7 @@ function cMountStars(cv,doc,win,standalone){
     if(ptr.active&&!reduce){
       var dx=p.x-ptr.x,dy=p.y-ptr.y;
       if(dx*dx+dy*dy>36){
-        trail.push({x:p.x,y:p.y,vx:(Math.random()-0.5)*0.3,vy:(Math.random()-0.5)*0.3,life:1,r:Math.random()*1.3+0.45});
+        trail.push({x:p.x,y:p.y,vx:(Math.random()-0.5)*18,vy:(Math.random()-0.5)*18,life:1,ttl:0.65+Math.random()*0.4,r:Math.random()*1.3+0.45});
         if(trail.length>28)trail.shift();
       }
     }
@@ -10925,18 +10925,25 @@ function cMountStars(cv,doc,win,standalone){
     if(e&&typeof e.clientX==='number'){ptr.cx=e.clientX;ptr.cy=e.clientY;}
     var p=pointerPos(e);
     ptr.x=p.x;ptr.y=p.y;ptr.active=true;
-    ripples.push({x:p.x,y:p.y,r:4,max:Math.min(W,H)*0.2+110,life:1});
+    if(reduce)return;
+    ripples.push({x:p.x,y:p.y,age:0,dur:1.2,max:Math.min(W,H)*0.14+74});
     if(ripples.length>4)ripples.shift();
-    for(var j=0;j<9;j++){
-      var a=Math.PI*2*j/9+Math.random()*0.4;
-      trail.push({x:p.x,y:p.y,vx:Math.cos(a)*(0.55+Math.random()*0.7),vy:Math.sin(a)*(0.55+Math.random()*0.7),life:1,r:Math.random()*1.4+0.45});
+    for(var j=0;j<12;j++){
+      var a=Math.PI*2*j/12+Math.random()*0.34;
+      var sp=22+Math.random()*34;
+      trail.push({x:p.x,y:p.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:1,ttl:0.85+Math.random()*0.55,r:Math.random()*1.2+0.9,glow:true});
     }
-    if(reduce&&!raf)draw(0);
   }
   function draw(t){
     raf=0;if(!cv.isConnected)return;if(!standalone&&cv.offsetParent===null)return;
     ctx.clearRect(0,0,W,H);
     var now=t||0;
+    var dt=0;
+    if(!reduce){
+      if(!lastT||now<lastT)lastT=now;
+      dt=Math.min(0.05,Math.max(0.001,(now-lastT)/1000));
+      lastT=now;
+    }
     var clipTop=topClip();
     var ptrIn=ptr.active&&ptr.y>=clipTop;
     // background stars stay fixed in their own area; only the nearby links react to the cursor
@@ -10960,13 +10967,23 @@ function cMountStars(cv,doc,win,standalone){
     }
     if(clipTop>0){ctx.save();ctx.beginPath();ctx.rect(0,clipTop,W,H-clipTop);ctx.clip();}
 
-    // faint trail sparks
+    // faint trail sparks (time-based so they feel identical on every refresh rate)
     for(var ti=trail.length-1;ti>=0;ti--){
       var tr=trail[ti];
-      if(!reduce){tr.x+=tr.vx;tr.y+=tr.vy;tr.vx*=0.97;tr.vy*=0.97;tr.life-=0.03;}
+      if(!reduce){
+        tr.x+=tr.vx*dt;tr.y+=tr.vy*dt;
+        var td=Math.pow(tr.glow?0.42:0.12,dt);
+        tr.vx*=td;tr.vy*=td;
+        tr.life-=dt/(tr.ttl||0.8);
+      }
       if(tr.life<=0){trail.splice(ti,1);continue;}
-      ctx.beginPath();ctx.arc(tr.x,tr.y,tr.r*tr.life,0,6.283);
-      ctx.fillStyle='rgba(202,214,255,'+(tr.life*0.5).toFixed(3)+')';ctx.fill();
+      var ta=Math.pow(tr.life,1.35);
+      if(tr.glow){
+        ctx.beginPath();ctx.arc(tr.x,tr.y,tr.r*3.4*(0.45+0.55*tr.life),0,6.283);
+        ctx.fillStyle='rgba(178,194,255,'+(ta*0.13).toFixed(3)+')';ctx.fill();
+      }
+      ctx.beginPath();ctx.arc(tr.x,tr.y,tr.r*(0.38+0.62*tr.life),0,6.283);
+      ctx.fillStyle='rgba(206,218,255,'+(ta*0.58).toFixed(3)+')';ctx.fill();
     }
 
     // random meteors cross the whole sky at unpredictable times
@@ -10996,15 +11013,36 @@ function cMountStars(cv,doc,win,standalone){
       ctx.fillStyle=hg;ctx.beginPath();ctx.arc(sh.x,sh.y,11,0,6.283);ctx.fill();
     }
 
-    // click ripples
+    // click ripples — slow, eased, double ring with a soft moonlight flash
     for(var ri=ripples.length-1;ri>=0;ri--){
       var rp=ripples[ri];
-      if(!reduce){rp.r+=(rp.max-rp.r)*0.06;rp.life*=0.925;}
-      if(rp.life<0.03){ripples.splice(ri,1);continue;}
-      ctx.strokeStyle='rgba(190,202,255,'+(rp.life*0.34).toFixed(3)+')';ctx.lineWidth=1;
-      ctx.beginPath();ctx.arc(rp.x,rp.y,rp.r,0,6.283);ctx.stroke();
-      ctx.strokeStyle='rgba(160,175,255,'+(rp.life*0.16).toFixed(3)+')';
-      ctx.beginPath();ctx.arc(rp.x,rp.y,rp.r*0.72,0,6.283);ctx.stroke();
+      if(reduce){ripples.splice(ri,1);continue;}
+      rp.age+=dt;
+      var rpP=Math.min(1,rp.age/rp.dur);
+      if(rpP>=1){ripples.splice(ri,1);continue;}
+      var rpE=1-Math.pow(1-rpP,2);
+      var rpR=6+(rp.max-6)*rpE;
+      var rpFade=Math.pow(1-rpP,1.8);
+      ctx.strokeStyle='rgba(196,208,255,'+(rpFade*0.46).toFixed(3)+')';
+      ctx.lineWidth=0.35+1.15*(1-rpP);
+      ctx.beginPath();ctx.arc(rp.x,rp.y,rpR,0,6.283);ctx.stroke();
+      var rpP2=Math.max(0,Math.min(1,(rp.age-0.14)/rp.dur));
+      if(rpP2>0&&rpP2<1){
+        var rpE2=1-Math.pow(1-rpP2,2);
+        var rpFade2=Math.pow(1-rpP2,1.8);
+        ctx.strokeStyle='rgba(168,183,255,'+(rpFade2*0.24).toFixed(3)+')';
+        ctx.lineWidth=0.3+0.85*(1-rpP2);
+        ctx.beginPath();ctx.arc(rp.x,rp.y,4+(rp.max*0.66-4)*rpE2,0,6.283);ctx.stroke();
+      }
+      if(rpP<0.62){
+        var flash=Math.pow(1-rpP/0.62,2.1);
+        var fR=34+rp.max*0.12;
+        var fg=ctx.createRadialGradient(rp.x,rp.y,0,rp.x,rp.y,fR);
+        fg.addColorStop(0,'rgba(236,241,255,'+(flash*0.42).toFixed(3)+')');
+        fg.addColorStop(0.4,'rgba(178,192,255,'+(flash*0.2).toFixed(3)+')');
+        fg.addColorStop(1,'rgba(150,165,255,0)');
+        ctx.fillStyle=fg;ctx.beginPath();ctx.arc(rp.x,rp.y,fR,0,6.283);ctx.fill();
+      }
     }
 
     // constellation stars: anchored to their home area, only a tiny nudge toward the cursor
@@ -14561,7 +14599,7 @@ function v8CacheShell(){
   var urls=['/','/library','/tools','/manifest.webmanifest','/icon.svg'];
   return caches.keys().then(function(keys){
     var shell=null;for(var i=0;i<keys.length;i++){if(keys[i].indexOf('proxy-shell-')===0){shell=keys[i];break;}}
-    return caches.open(shell||'proxy-shell-v20');
+    return caches.open(shell||'proxy-shell-v21');
   }).then(function(cache){
     return Promise.all(urls.map(function(u){
       return fetch(u,{cache:'reload'}).then(function(r){if(r&&r.ok)return cache.put(u,r.clone());}).catch(function(){});
