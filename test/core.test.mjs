@@ -957,7 +957,7 @@ test('rate limiting returns 429 with retry-after and isolates buckets per IP', a
   __resetStores();
 });
 
-test('blocked or unreachable sites fall back to the Wayback Machine', async () => {
+test('blocked sites transparently use the raw Wayback copy', async () => {
   const originalFetch = globalThis.fetch;
   let archived = true;
   const calls = [];
@@ -970,18 +970,11 @@ test('blocked or unreachable sites fall back to the Wayback Machine', async () =
         headers: { 'content-type': 'text/html' },
       });
     }
-    if (target.startsWith('https://archive.org/wayback/available?url=')) {
-      if (!archived) return new Response('{}', { headers: { 'content-type': 'application/json' } });
+    if (target === 'https://web.archive.org/web/2id_/https://gone.example/page') {
+      if (!archived) return new Response('missing', { status: 404, headers: { 'content-type': 'text/html' } });
       return new Response(
-        JSON.stringify({
-          archived_snapshots: {
-            closest: {
-              available: true,
-              url: 'https://web.archive.org/web/20250101000000/https://gone.example/page',
-            },
-          },
-        }),
-        { headers: { 'content-type': 'application/json' } }
+        '<!doctype html><html><head><title>Archived</title></head><body><script src="/app.js"></script><a href="/next">Next</a></body></html>',
+        { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }
       );
     }
     throw new TypeError('unexpected fetch: ' + target);
@@ -993,15 +986,19 @@ test('blocked or unreachable sites fall back to the Wayback Machine', async () =
       }),
       { runtime: 'Test' }
     );
-    assert.equal(res.status, 302);
-    assert.equal(res.headers.get('location'), '/p/https://web.archive.org/web/20250101000000/https://gone.example/page');
-    assert.equal(res.headers.get('x-proxy-archive'), 'wayback');
-    assert.ok(calls.some((u) => u.includes('archive.org/wayback/available')));
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-cynthia-archive'), 'wayback');
+    assert.equal(res.headers.get('location'), null);
+    const html = await res.text();
+    assert.match(html, /Archived/);
+    assert.match(html, /\/p\/https:\/\/gone\.example\/app\.js/);
+    assert.match(html, /\/p\/https:\/\/gone\.example\/next/);
+    assert.ok(calls.includes('https://web.archive.org/web/2id_/https://gone.example/page'));
 
     archived = false;
     const blocked = await handleRequest(
       new Request('https://proxy.example/p/https://gone.example/page', {
-        headers: testHeaders(82, { accept: 'text/html' }),
+        headers: testHeaders(82, { accept: 'text/html', cookie: '__p_any=1' }),
       }),
       { runtime: 'Test' }
     );

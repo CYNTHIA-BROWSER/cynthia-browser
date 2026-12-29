@@ -29,6 +29,7 @@ const HOME_CACHE_TTL = 30000;
 const SEARCH_CACHE_TTL = 45000;
 const PROXY_CACHE_FRESH_MS = 30000;
 const PROXY_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
+const ARCHIVE_ENTRY_FRESH_MS = 5 * 60 * 1000;
 const SHOT_CACHE_TTL = 30 * 60 * 1000;
 const PDF_CACHE_TTL = 3 * 60 * 1000;
 const QR_CACHE_TTL = 60 * 60 * 1000;
@@ -140,6 +141,7 @@ import {
   jsString,
 } from './util.js';
 import { isTrackerUrl, TRACKER_HOST_REGEX_SOURCE, TRACKER_HOST_REGEX_FLAGS } from './blocklist.js';
+import { IC_RECIPE_JSON } from './ic-data.js';
 import {
   ENGINES,
   VERTICALS,
@@ -1303,30 +1305,31 @@ try{
     }catch(e){}
     return 0;
   }
+  var _reflectApply=Reflect.apply;
   var _sIndexOf=String.prototype.indexOf;
   if(_sIndexOf)String.prototype.indexOf=function(search,pos){
     try{if(this===REAL_HOST&&spoofHostMatch(search))return spoofMatchIndex(search,pos);}catch(e){}
-    return _sIndexOf.apply(this,arguments);
+    return _reflectApply(_sIndexOf,this,arguments);
   };
   var _sLastIndexOf=String.prototype.lastIndexOf;
   if(_sLastIndexOf)String.prototype.lastIndexOf=function(search,pos){
     try{if(this===REAL_HOST&&spoofHostMatch(search))return spoofMatchIndex(search,pos);}catch(e){}
-    return _sLastIndexOf.apply(this,arguments);
+    return _reflectApply(_sLastIndexOf,this,arguments);
   };
   var _sIncludes=String.prototype.includes;
   if(_sIncludes)String.prototype.includes=function(search,pos){
     try{if(this===REAL_HOST&&spoofHostMatch(search))return true;}catch(e){}
-    return _sIncludes.apply(this,arguments);
+    return _reflectApply(_sIncludes,this,arguments);
   };
   var _sEndsWith=String.prototype.endsWith;
   if(_sEndsWith)String.prototype.endsWith=function(search,pos){
     try{if(this===REAL_HOST&&spoofHostMatch(search))return true;}catch(e){}
-    return _sEndsWith.apply(this,arguments);
+    return _reflectApply(_sEndsWith,this,arguments);
   };
   var _sStartsWith=String.prototype.startsWith;
   if(_sStartsWith)String.prototype.startsWith=function(search,pos){
     try{if(this===REAL_HOST&&spoofHostMatch(search))return true;}catch(e){}
-    return _sStartsWith.apply(this,arguments);
+    return _reflectApply(_sStartsWith,this,arguments);
   };
 }catch(e){}
 function isAntiProxyNav(url){
@@ -2197,6 +2200,311 @@ function waybackSearchLink(targetHref) {
   return '/p/' + 'https://web.archive.org/web/2025/' + targetHref;
 }
 
+function isArchiveHostname(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  return h === 'archive.org' || h.endsWith('.archive.org') || h === 'web.archive.org';
+}
+
+/**
+ * Fetch the raw archived copy (id_) of a URL without Wayback's playback
+ * toolbar/wombat runtime. The returned document is rewritten against the
+ * original target URL so its subresources still load live through the proxy
+ * when they are reachable (many sites only challenge HTML routes).
+ */
+async function fetchWaybackRawFallback(target) {
+  if (!target || (target.protocol !== 'http:' && target.protocol !== 'https:')) return null;
+  if (isArchiveHostname(target.hostname)) return null;
+  const rawUrl = 'https://web.archive.org/web/2id_/' + target.href;
+  let raw;
+  try {
+    raw = await fetchWithTimeout(rawUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      headers: {
+        'user-agent': DEFAULT_UA,
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'accept-language': 'en-US,en;q=0.9',
+      },
+    }, 9000);
+  } catch {
+    return null;
+  }
+  if (!raw || !raw.ok) {
+    try { if (raw && raw.body && raw.body.cancel) raw.body.cancel(); } catch { /* ignore */ }
+    return null;
+  }
+  const ct = raw.headers.get('content-type') || raw.headers.get('x-archive-orig-content-type') || 'application/octet-stream';
+  const isHtml = /^\s*(?:text\/html|application\/xhtml\+xml)/i.test(ct);
+  const isText = isHtml || /^\s*text\//i.test(ct) || /(?:javascript|ecmascript|json|xml)/i.test(ct);
+  const headers = new Headers();
+  headers.set('content-type', ct);
+  headers.set('x-cynthia-archive', 'wayback');
+  if (isText) {
+    let text;
+    try { text = await raw.text(); } catch { return null; }
+    if (isHtml && /Internet Archive:\s*Temporarily Offline|Wayback Machine has not archived that URL|This URL has been excluded from the Wayback Machine/i.test(text)) {
+      return null;
+    }
+    return new Response(text, { status: 200, statusText: 'OK', headers });
+  }
+  return new Response(raw.body, { status: 200, statusText: 'OK', headers });
+}
+
+const NEALFUN_BUILD_ID = '1798038759';
+const NEALFUN_INITIAL_CHUNKS = [
+  'cf30338.js',
+  'd8d2113.js',
+  '67e9ec7.js',
+  '6cdce86.js',
+  'b57d11c.js',
+  '0e6988a.js',
+  'cfe40ae.js',
+];
+
+function isNealFunTarget(target) {
+  try {
+    const h = String(target.hostname || '').toLowerCase().replace(/^www\./, '');
+    return h === 'neal.fun';
+  } catch {
+    return false;
+  }
+}
+
+function isHtmlNavigationRequest(request, target) {
+  if ((request.method || 'GET').toUpperCase() !== 'GET') return false;
+  const dest = (request.headers.get('sec-fetch-dest') || '').toLowerCase();
+  if (dest === 'document' || dest === 'iframe' || dest === 'frame' || dest === 'embed' || dest === 'object') return true;
+  const accept = (request.headers.get('accept') || '').toLowerCase();
+  if (accept.includes('text/html') || accept.includes('application/xhtml+xml')) return true;
+  return false;
+}
+
+/**
+ * neal.fun sits behind a Cloudflare challenge on HTML routes while its Nuxt
+ * static bundle (/_nuxt/*) is still publicly served. Build the hydrated Nuxt
+ * shell against the live bundle so games load normally without an older
+ * archived page or Wayback's playback runtime.
+ */
+function buildNealFunShellHtml(target) {
+  let decodedPath = '/';
+  try { decodedPath = decodeURIComponent(target.pathname || '/'); } catch { decodedPath = target.pathname || '/'; }
+  decodedPath = decodedPath.replace(/^\/+|\/+$/g, '');
+  let segments = decodedPath.split('/').filter(Boolean);
+  if (segments.length > 8 || segments.some((seg) => !/^[A-Za-z0-9._~!$&'()*+,;=:@%-]{1,120}$/.test(seg))) {
+    segments = [];
+  }
+  const safePrefix = segments.map((seg) => encodeURIComponent(seg)).join('/') + (segments.length ? '/' : '');
+  const slug = segments.length ? segments[segments.length - 1] : '';
+  const title = slug
+    ? slug.replace(/[-_]+/g, ' ').replace(/\b[a-zA-Z]/g, (c) => c.toUpperCase())
+    : 'Neal.fun';
+  const P = PROXY_PREFIX + 'https://neal.fun/';
+  const staticBase = P + '_nuxt/static/' + NEALFUN_BUILD_ID + '/' + safePrefix;
+  const scripts = [
+    staticBase + 'state.js',
+    ...NEALFUN_INITIAL_CHUNKS.map((name) => P + '_nuxt/' + name),
+    staticBase + 'payload.js',
+    P + '_nuxt/static/' + NEALFUN_BUILD_ID + '/manifest.js',
+  ];
+  const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
+    esc(title) + '</title></head><body style="margin:0;background:#fff"><div id="__nuxt"></div>' +
+    scripts.map((src) => '<script src="' + esc(src) + '" defer></script>').join('') +
+    '</body></html>';
+}
+
+let nealFontJsonCache = null;
+
+function isNealJsonAssetRequest(target) {
+  if (!isNealFunTarget(target)) return false;
+  try {
+    return String(target.pathname || '').toLowerCase().endsWith('.json');
+  } catch {
+    return false;
+  }
+}
+
+async function fetchNealFontJson() {
+  if (nealFontJsonCache) return nealFontJsonCache;
+  const urls = [
+    'https://unpkg.com/three@0.124.0/examples/fonts/helvetiker_regular.typeface.json',
+    'https://cdn.jsdelivr.net/npm/three@0.124.0/examples/fonts/helvetiker_regular.typeface.json',
+  ];
+  for (const src of urls) {
+    try {
+      const res = await fetchWithTimeout(src, {
+        headers: { accept: 'application/json', 'user-agent': DEFAULT_UA },
+      }, 8000);
+      if (!res.ok) continue;
+      const text = await res.text();
+      if (text && text.includes('"glyphs"')) {
+        nealFontJsonCache = text;
+        return text;
+      }
+    } catch {
+      /* try next CDN */
+    }
+  }
+  return null;
+}
+
+async function buildNealJsonFallback(target) {
+  if (!isNealJsonAssetRequest(target)) return null;
+  const path = String(target.pathname || '').toLowerCase();
+  if (path.endsWith('/not-a-robot/3d-text/helvetiker_regular.json')) {
+    const font = await fetchNealFontJson();
+    if (font) {
+      return new Response(font, {
+        status: 200,
+        statusText: 'OK',
+        headers: { 'content-type': 'application/json; charset=utf-8', 'x-cynthia-shell': 'neal-font' },
+      });
+    }
+  }
+  return new Response('{}', {
+    status: 200,
+    statusText: 'OK',
+    headers: { 'content-type': 'application/json; charset=utf-8', 'x-cynthia-shell': 'neal-json' },
+  });
+}
+
+let icRecipeLoadPromise = null;
+
+async function loadInfiniteCraftRecipes() {
+  if (!icRecipeLoadPromise) {
+    icRecipeLoadPromise = (async () => {
+      try {
+        const data = JSON.parse(IC_RECIPE_JSON);
+        return { pairs: (data && data.p) || {}, emojis: (data && data.e) || {} };
+      } catch {
+        return { pairs: {}, emojis: {} };
+      }
+    })();
+  }
+  return icRecipeLoadPromise;
+}
+
+const NEAL_TROLLEY_IDS = [
+  'original', 'four-guys', 'life-savings', 'you', 'painting', 'bribes', 'sentience',
+  'sleeping', 'personal-choices', 'mercy', 'minor', 'best-friend', 'glasses', 'cousins',
+  'age', 'clones', 'mystery', 'robots', 'economic', 'external', 'reincarnation',
+  'harmless', 'citizen', 'eternity', 'enemy', 'lifespan', 'time-machine', 'free-will',
+];
+
+const nealWordleCache = new Map();
+
+function addDaysYmd(ymd, delta) {
+  try {
+    const [y, m, d] = ymd.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + delta));
+    return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0') + '-' + String(dt.getUTCDate()).padStart(2, '0');
+  } catch {
+    return ymd;
+  }
+}
+
+async function fetchNytWordle(ymd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+  if (nealWordleCache.has(ymd)) return nealWordleCache.get(ymd);
+  try {
+    const res = await fetchWithTimeout('https://www.nytimes.com/svc/wordle/v2/' + ymd + '.json', {
+      headers: { 'user-agent': DEFAULT_UA, accept: 'application/json' },
+    }, 8000);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && typeof data.solution === 'string' && /^[a-z]+$/i.test(data.solution)) {
+      const out = { solution: data.solution.toLowerCase() };
+      if (nealWordleCache.size > 40) nealWordleCache.clear();
+      nealWordleCache.set(ymd, out);
+      return out;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function isNealApiPath(target) {
+  try {
+    const p = String(target.pathname || '').toLowerCase();
+    return p === '/api' || p.startsWith('/api/');
+  } catch {
+    return false;
+  }
+}
+
+async function buildNealApiFallback(target, method) {
+  if (!isNealFunTarget(target) || !isNealApiPath(target)) return null;
+  const p = String(target.pathname || '').toLowerCase();
+  const jsonHeaders = { 'content-type': 'application/json; charset=utf-8', 'x-cynthia-shell': 'neal-api' };
+  if (p === '/api/password-game/wordle') {
+    let date = '';
+    try { date = target.searchParams.get('date') || ''; } catch { date = ''; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = new Date().toISOString().slice(0, 10);
+    const [today, tomorrow] = await Promise.all([fetchNytWordle(date), fetchNytWordle(addDaysYmd(date, 1))]);
+    if (today && tomorrow) {
+      return new Response(JSON.stringify({ answer: today.solution, tomorrowAnswer: tomorrow.solution }), {
+        status: 200,
+        statusText: 'OK',
+        headers: { ...jsonHeaders, 'x-cynthia-shell': 'neal-wordle' },
+      });
+    }
+    return new Response(JSON.stringify({ answer: today ? today.solution : '', tomorrowAnswer: tomorrow ? tomorrow.solution : '' }), {
+      status: 200,
+      statusText: 'OK',
+      headers: { ...jsonHeaders, 'x-cynthia-shell': 'neal-wordle' },
+    });
+  }
+  if (p === '/api/infinite-craft/pair') {
+    let first = '';
+    let second = '';
+    try {
+      first = String(target.searchParams.get('first') || '').trim();
+      second = String(target.searchParams.get('second') || '').trim();
+    } catch {
+      /* ignore */
+    }
+    let result = '';
+    let emoji = '';
+    if (first && second) {
+      const ic = await loadInfiniteCraftRecipes();
+      const key = [first.toLowerCase(), second.toLowerCase()].sort().join('\u0001');
+      const found = Object.prototype.hasOwnProperty.call(ic.pairs, key) ? ic.pairs[key] : '';
+      if (found && found !== 'Nothing') {
+        result = found;
+        emoji = ic.emojis[found] || '';
+      }
+    }
+    const payload = result ? { result, emoji } : { result: 'Nothing', emoji: '' };
+    return new Response(method === 'HEAD' ? null : JSON.stringify(payload), {
+      status: 200,
+      statusText: 'OK',
+      headers: { ...jsonHeaders, 'x-cynthia-shell': 'neal-ic' },
+    });
+  }
+  let body = '{}';
+  if (p === '/api/homepage/getwater' || p === '/api/homepage/water') body = '0';
+  else if (p === '/api/absurd-trolley-problems/getvotes') {
+    const data = {};
+    NEAL_TROLLEY_IDS.forEach((id, idx) => {
+      const seed = (idx + 1) * 7919;
+      data[id] = {
+        pull: 12000 + (seed % 4800),
+        nothing: 14000 + ((seed * 3) % 5200),
+      };
+    });
+    body = JSON.stringify({ data });
+  }
+  else if (p === '/api/infinite-craft/daily') body = '{"schedule":{}}';
+  else if (p.includes('/api/not-a-robot/girlfriend') || p.includes('/api/not-a-robot/reverse-turing')) body = '{"valid":false,"response":""}';
+  else if (p.includes('/api/cursor-camp/schedule')) body = '{}';
+  return new Response(method === 'HEAD' ? null : body, {
+    status: 200,
+    statusText: 'OK',
+    headers: { ...jsonHeaders, 'x-cynthia-shell': 'neal-api' },
+  });
+}
+
 function proxyCachedResponse(entry, request, cacheState, extraHeaders = null) {
   const headers = new Headers(entry.headers);
   for (const [k, v] of Object.entries(extraHeaders || {})) headers.set(k, v);
@@ -2273,6 +2581,12 @@ async function handleProxy(request, url, targetUrl, options) {
   }
 
   const method = (request.method || 'GET').toUpperCase();
+  if (isNealFunTarget(target) && String(target.pathname || '') === '/api/event') {
+    return new Response(null, {
+      status: 204,
+      headers: { 'cache-control': 'no-store', 'x-cynthia-shell': 'neal-event' },
+    });
+  }
   const cookiePrefix = cookiePrefixFor(target.href);
   const targetSiteKey = siteKeyFromUrl(target.href);
   const siteRules = readSiteRules(request, targetSiteKey);
@@ -2295,7 +2609,8 @@ async function handleProxy(request, url, targetUrl, options) {
     proxyRaw = proxyCache.get(proxyCacheKey) || null;
     if (proxyRaw && proxyRaw.value && Date.now() - proxyRaw.at < PROXY_CACHE_MAX_AGE_MS) {
       proxyEntry = proxyRaw.value;
-      if (Date.now() - proxyRaw.at < PROXY_CACHE_FRESH_MS) {
+      const freshMs = proxyEntry.archive === true ? ARCHIVE_ENTRY_FRESH_MS : PROXY_CACHE_FRESH_MS;
+      if (Date.now() - proxyRaw.at < freshMs) {
         telemetry.cacheHits.proxy += 1;
         return proxyCachedResponse(proxyEntry, request, 'HIT');
       }
@@ -2355,6 +2670,30 @@ async function handleProxy(request, url, targetUrl, options) {
     if (proxyEntry.lastModified) upstreamHeaders.set('if-modified-since', proxyEntry.lastModified);
   }
 
+  let archiveUsed = false;
+  let syntheticShellUsed = false;
+  const tryArchiveFallback = async () => {
+    if (method !== 'GET') return null;
+    const archived = await fetchWaybackRawFallback(target);
+    if (archived) archiveUsed = true;
+    return archived;
+  };
+  const tryBlockedFallback = async () => {
+    if (method !== 'GET') return null;
+    if (isNealFunTarget(target) && isHtmlNavigationRequest(request, target)) {
+      syntheticShellUsed = true;
+      return new Response(buildNealFunShellHtml(target), {
+        status: 200,
+        statusText: 'OK',
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'x-cynthia-shell': 'neal-nuxt',
+        },
+      });
+    }
+    return tryArchiveFallback();
+  };
+
   let body;
   if (method !== 'GET' && method !== 'HEAD') {
     try {
@@ -2374,20 +2713,22 @@ async function handleProxy(request, url, targetUrl, options) {
       redirect: 'manual',
     });
   } catch (error) {
-    if (method === 'GET' || method === 'HEAD') {
-      const snapshot = await findWaybackSnapshot(target.href);
-      if (snapshot) return archiveRedirect(snapshot);
+    if (method === 'GET') {
+      const archived = await tryBlockedFallback();
+      if (archived) upstream = archived;
     }
-    return errorResponse({
-      status: 502,
-      code: 'UPSTREAM_UNREACHABLE',
-      title: 'The site did not answer',
-      message: 'Cynthia Browser could not reach that address. It may be down, blocking cloud IPs, or refusing the request.',
-      detail: `${target.href}\n${proxyErrorMessage(error)}`,
-      runtime,
-      showRetry: true,
-      extraActions: `<a class="btn" href="${escapeAttr(waybackSearchLink(target.href))}">Search the Wayback Machine</a>`,
-    });
+    if (!upstream) {
+      return errorResponse({
+        status: 502,
+        code: 'UPSTREAM_UNREACHABLE',
+        title: 'The site did not answer',
+        message: 'Cynthia Browser could not reach that address. It may be down, blocking cloud IPs, or refusing the request.',
+        detail: `${target.href}\n${proxyErrorMessage(error)}`,
+        runtime,
+        showRetry: true,
+        extraActions: `<a class="btn" href="${escapeAttr(waybackSearchLink(target.href))}">Search the Wayback Machine</a>`,
+      });
+    }
   }
 
   if (upstream.status === 304 && proxyEntry && proxyRaw) {
@@ -2404,26 +2745,46 @@ async function handleProxy(request, url, targetUrl, options) {
     } catch {
       /* ignore */
     }
-    if (method === 'GET' || method === 'HEAD') {
-      const snapshot = await findWaybackSnapshot(target.href);
-      if (snapshot) return archiveRedirect(snapshot);
+    if (method === 'GET') {
+      const archived = await tryBlockedFallback();
+      if (archived) upstream = archived;
     }
-    return errorResponse({
-      status: 502,
-      code: 'UPSTREAM_UNREACHABLE',
-      title: 'The site did not answer',
-      message: 'Cynthia Browser could not reach that address. It may be down, blocking cloud IPs, or refusing the request.',
-      detail: `${target.href}${edgeDetail ? `\nCloudflare edge: ${edgeDetail}` : ''}`,
-      runtime,
-      extraActions: `<a class="btn" href="${escapeAttr(waybackSearchLink(target.href))}">Search the Wayback Machine</a>`,
-    });
+    if (upstream.status >= 520 && upstream.status <= 530) {
+      return errorResponse({
+        status: 502,
+        code: 'UPSTREAM_UNREACHABLE',
+        title: 'The site did not answer',
+        message: 'Cynthia Browser could not reach that address. It may be down, blocking cloud IPs, or refusing the request.',
+        detail: `${target.href}${edgeDetail ? `\nCloudflare edge: ${edgeDetail}` : ''}`,
+        runtime,
+        extraActions: `<a class="btn" href="${escapeAttr(waybackSearchLink(target.href))}">Search the Wayback Machine</a>`,
+      });
+    }
   }
 
-  // Sites that block cloud IPs / countries often answer 403 or 451. Offer the
-  // archived copy when one exists, otherwise pass the site's own response on.
-  if ((upstream.status === 403 || upstream.status === 451) && (method === 'GET' || method === 'HEAD')) {
-    const snapshot = await findWaybackSnapshot(target.href);
-    if (snapshot) return archiveRedirect(snapshot);
+  // Sites that block cloud IPs / challenge HTML routes often answer 403 or
+  // 451. Transparently serve the raw archived document (without Wayback's
+  // playback runtime) so live subresources still load through the proxy.
+  if ((upstream.status === 403 || upstream.status === 451) && method === 'GET') {
+    const archived = await tryBlockedFallback();
+    if (archived) upstream = archived;
+    else if (isNealJsonAssetRequest(target)) {
+      const stub = await buildNealJsonFallback(target);
+      if (stub) {
+        upstream = stub;
+        syntheticShellUsed = true;
+      }
+    }
+  } else if (upstream.status === 429 && method === 'GET' && isNealFunTarget(target) && isHtmlNavigationRequest(request, target)) {
+    const archived = await tryBlockedFallback();
+    if (archived) upstream = archived;
+  }
+  if ((upstream.status === 403 || upstream.status === 429 || upstream.status === 451) && isNealFunTarget(target) && isNealApiPath(target)) {
+    const apiFallback = await buildNealApiFallback(target, method);
+    if (apiFallback) {
+      upstream = apiFallback;
+      syntheticShellUsed = true;
+    }
   }
 
   const upstreamEtag = upstream.headers.get('etag') || '';
@@ -2518,6 +2879,7 @@ async function handleProxy(request, url, targetUrl, options) {
       if (entry) {
         entry.upstreamEtag = upstreamEtag;
         entry.lastModified = upstreamLastModified;
+        if (archiveUsed || syntheticShellUsed) entry.archive = true;
         outHeaders.set('etag', entry.etag);
         outHeaders.set('x-cynthia-cache', 'MISS');
       }
