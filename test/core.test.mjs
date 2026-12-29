@@ -11,6 +11,7 @@ import {
   rewriteHtml,
   parseBingResults,
   cookiePrefixFor,
+  egressLocationForHost,
 } from '../src/core.js';
 import { parseBingImages, parseBingNews, parseBingVideos } from '../src/search.js';
 import { __resetStores } from '../src/store.js';
@@ -30,6 +31,65 @@ test('normalizeUrlInput adds https and rejects other schemes', () => {
   assert.equal(normalizeUrlInput('http://example.com/x?y=1'), 'http://example.com/x?y=1');
   assert.equal(normalizeUrlInput('javascript:alert(1)'), null);
   assert.equal(normalizeUrlInput(''), null);
+});
+
+test('Render hostnames map to their real egress region', () => {
+  for (const slug of ['oregon', 'losangeles', 'seattle', 'sandiego']) {
+    assert.equal(egressLocationForHost(`cynthia-proxy-${slug}.onrender.com`).id, 'oregon', slug);
+  }
+  for (const slug of ['ohio', 'chicago', 'toronto', 'dallas']) {
+    assert.equal(egressLocationForHost(`cynthia-proxy-${slug}.onrender.com`).id, 'ohio', slug);
+  }
+  for (const slug of ['virginia', 'newyork', 'miami', 'saopaulo']) {
+    assert.equal(egressLocationForHost(`cynthia-proxy-${slug}.onrender.com`).id, 'virginia', slug);
+  }
+  for (const slug of ['frankfurt', 'london', 'amsterdam', 'paris']) {
+    assert.equal(egressLocationForHost(`cynthia-proxy-${slug}.onrender.com`).id, 'frankfurt', slug);
+  }
+  for (const slug of ['singapore', 'tokyo', 'sydney', 'seoul']) {
+    assert.equal(egressLocationForHost(`cynthia-proxy-${slug}.onrender.com`).id, 'singapore', slug);
+  }
+  assert.equal(egressLocationForHost('cynthia-proxy-losangeles.onrender.com').label, 'Boardman, Oregon, US');
+  assert.equal(egressLocationForHost('cynthia-proxy-london.onrender.com').label, 'Frankfurt, Germany');
+  assert.equal(egressLocationForHost('cynthia-browser.crookshanksgamingyt.workers.dev').id, 'cloudflare');
+});
+
+test('api/egress and whoami report the real region for each route', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).startsWith('https://ifconfig.me/')) {
+      return new Response('74.220.48.219', { status: 200, headers: { 'content-type': 'text/plain' } });
+    }
+    throw new TypeError('unexpected fetch: ' + url);
+  };
+  try {
+    const oregon = await handleRequest(
+      new Request('https://cynthia-proxy-losangeles.onrender.com/api/egress'),
+      { runtime: 'Render' }
+    );
+    const oregonData = await oregon.json();
+    assert.equal(oregonData.ip, '74.220.48.219');
+    assert.equal(oregonData.locationId, 'oregon');
+    assert.equal(oregonData.location, 'Boardman, Oregon, US');
+
+    const frankfurt = await handleRequest(
+      new Request('https://cynthia-proxy-london.onrender.com/api/egress'),
+      { runtime: 'Render' }
+    );
+    const frankfurtData = await frankfurt.json();
+    assert.equal(frankfurtData.locationId, 'frankfurt');
+    assert.equal(frankfurtData.location, 'Frankfurt, Germany');
+
+    const who = await handleRequest(
+      new Request('https://cynthia-proxy-london.onrender.com/whoami'),
+      { runtime: 'Render' }
+    );
+    const whoHtml = await who.text();
+    assert.match(whoHtml, /Frankfurt, Germany/);
+    assert.match(whoHtml, /74\.220\.48\.219/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('isBlockedTarget blocks local and private addresses', () => {
@@ -262,6 +322,20 @@ test('handleRequest serves the home page and routes requests', async () => {
   );
   assert.equal(fallback.status, 302);
   assert.equal(fallback.headers.get('location'), '/p/https://example.com/some/relative/path?x=1');
+});
+
+test('shell route switcher only exposes real Render egress regions', () => {
+  const assetManifest = JSON.parse(readFileSync(new URL('../public/assets/build-manifest.json', import.meta.url), 'utf8'));
+  const shellBrowserJs = readFileSync(new URL('../public/assets/' + assetManifest.assets.shellBrowserJs.hashed, import.meta.url), 'utf8');
+  assert.match(shellBrowserJs, /Boardman, Oregon, US/);
+  assert.match(shellBrowserJs, /Columbus, Ohio, US/);
+  assert.match(shellBrowserJs, /Washington, D\.C\., US/);
+  assert.match(shellBrowserJs, /endpoints:\["oregon","losangeles","seattle","sandiego"\]/);
+  assert.match(shellBrowserJs, /endpoints:\["frankfurt","london","amsterdam","paris"\]/);
+  assert.match(shellBrowserJs, /endpoints:\["singapore","tokyo","sydney","seoul"\]/);
+  for (const fake of ['Render · Los Angeles', 'Render · Seattle', 'Render · London', 'Render · Tokyo', 'Render · Sydney']) {
+    assert.equal(shellBrowserJs.includes(fake), false, 'fake region node should not be user-facing: ' + fake);
+  }
 });
 
 test('handleRequest proxies HTML/CSS and isolates cookies per target host', async () => {

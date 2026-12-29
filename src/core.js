@@ -3006,6 +3006,42 @@ function cleanEgressIp(raw) {
   return null;
 }
 
+/*
+ * Render only exposes five physical outbound regions. The additional Render
+ * services are same-region failover endpoints, so every hostname maps to the
+ * real city/country its traffic actually exits from.
+ */
+const RENDER_EGRESS_GROUPS = {
+  oregon: { id: 'oregon', label: 'Boardman, Oregon, US', city: 'Boardman', region: 'Oregon', country: 'United States' },
+  ohio: { id: 'ohio', label: 'Columbus, Ohio, US', city: 'Columbus', region: 'Ohio', country: 'United States' },
+  virginia: { id: 'virginia', label: 'Washington, D.C., US', city: 'Washington, D.C.', region: 'Virginia', country: 'United States' },
+  frankfurt: { id: 'frankfurt', label: 'Frankfurt, Germany', city: 'Frankfurt', region: 'Hesse', country: 'Germany' },
+  singapore: { id: 'singapore', label: 'Singapore', city: 'Singapore', region: 'Singapore', country: 'Singapore' },
+};
+const RENDER_EGRESS_ALIASES = {
+  oregon: 'oregon', losangeles: 'oregon', seattle: 'oregon', sandiego: 'oregon',
+  ohio: 'ohio', chicago: 'ohio', toronto: 'ohio', dallas: 'ohio',
+  virginia: 'virginia', newyork: 'virginia', miami: 'virginia', saopaulo: 'virginia',
+  frankfurt: 'frankfurt', london: 'frankfurt', amsterdam: 'frankfurt', paris: 'frankfurt',
+  singapore: 'singapore', tokyo: 'singapore', sydney: 'singapore', seoul: 'singapore',
+};
+
+export function egressLocationForHost(hostname) {
+  const host = String(hostname || '').toLowerCase().split(':')[0];
+  const match = host.match(/^cynthia-proxy-([a-z]+)\.onrender\.com$/);
+  if (match) {
+    const groupId = RENDER_EGRESS_ALIASES[match[1]];
+    if (groupId) return RENDER_EGRESS_GROUPS[groupId];
+  }
+  if (/(^|\.)workers\.dev$/.test(host) || /(^|\.)pages\.dev$/.test(host)) {
+    return { id: 'cloudflare', label: 'Cloudflare edge · automatic', city: '', region: 'Edge', country: '' };
+  }
+  if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.local')) {
+    return { id: 'local', label: 'Local server', city: '', region: 'Local', country: '' };
+  }
+  return { id: 'unknown', label: '', city: '', region: '', country: '' };
+}
+
 /**
  * Resolve the proxy's outbound address. Prefer IPv4 because shared IPv6
  * anycast ranges are long and unreadable in the UI (and many destinations
@@ -8826,27 +8862,33 @@ function openShareModal(tab,target){
 
 /* ---------- proxy route switcher + 3D Earth ---------- */
 var RENDER_REGIONS=[
-  {id:'render-oregon',name:'Render · Oregon',base:'https://cynthia-proxy-oregon.onrender.com',lat:45.52,lng:-122.68,region:'US West'},
-  {id:'render-ohio',name:'Render · Ohio',base:'https://cynthia-proxy-ohio.onrender.com',lat:39.96,lng:-83.0,region:'US East · Central'},
-  {id:'render-virginia',name:'Render · Virginia',base:'https://cynthia-proxy-virginia.onrender.com',lat:37.54,lng:-77.44,region:'US East'},
-  {id:'render-frankfurt',name:'Render · Frankfurt',base:'https://cynthia-proxy-frankfurt.onrender.com',lat:50.11,lng:8.68,region:'Europe'},
-  {id:'render-singapore',name:'Render · Singapore',base:'https://cynthia-proxy-singapore.onrender.com',lat:1.35,lng:103.82,region:'Asia Pacific'},
-  {id:'render-losangeles',name:'Render · Los Angeles',base:'https://cynthia-proxy-losangeles.onrender.com',lat:34.05,lng:-118.24,region:'US West · SoCal'},
-  {id:'render-seattle',name:'Render · Seattle',base:'https://cynthia-proxy-seattle.onrender.com',lat:47.61,lng:-122.33,region:'US West · Pacific NW'},
-  {id:'render-sandiego',name:'Render · San Diego',base:'https://cynthia-proxy-sandiego.onrender.com',lat:32.72,lng:-117.16,region:'US West · SoCal'},
-  {id:'render-chicago',name:'Render · Chicago',base:'https://cynthia-proxy-chicago.onrender.com',lat:41.88,lng:-87.63,region:'US Central'},
-  {id:'render-toronto',name:'Render · Toronto',base:'https://cynthia-proxy-toronto.onrender.com',lat:43.65,lng:-79.38,region:'Canada East'},
-  {id:'render-dallas',name:'Render · Dallas',base:'https://cynthia-proxy-dallas.onrender.com',lat:32.78,lng:-96.80,region:'US South · Central'},
-  {id:'render-newyork',name:'Render · New York',base:'https://cynthia-proxy-newyork.onrender.com',lat:40.71,lng:-74.01,region:'US East · NYC'},
-  {id:'render-miami',name:'Render · Miami',base:'https://cynthia-proxy-miami.onrender.com',lat:25.76,lng:-80.19,region:'US East · Florida'},
-  {id:'render-saopaulo',name:'Render · São Paulo',base:'https://cynthia-proxy-saopaulo.onrender.com',lat:-23.55,lng:-46.63,region:'South America'},
-  {id:'render-london',name:'Render · London',base:'https://cynthia-proxy-london.onrender.com',lat:51.51,lng:-0.13,region:'Europe · UK'},
-  {id:'render-amsterdam',name:'Render · Amsterdam',base:'https://cynthia-proxy-amsterdam.onrender.com',lat:52.37,lng:4.90,region:'Europe · Netherlands'},
-  {id:'render-paris',name:'Render · Paris',base:'https://cynthia-proxy-paris.onrender.com',lat:48.86,lng:2.35,region:'Europe · France'},
-  {id:'render-tokyo',name:'Render · Tokyo',base:'https://cynthia-proxy-tokyo.onrender.com',lat:35.68,lng:139.69,region:'Asia · Japan'},
-  {id:'render-sydney',name:'Render · Sydney',base:'https://cynthia-proxy-sydney.onrender.com',lat:-33.87,lng:151.21,region:'Oceania'},
-  {id:'render-seoul',name:'Render · Seoul',base:'https://cynthia-proxy-seoul.onrender.com',lat:37.57,lng:126.98,region:'Asia · Korea'}
+  {id:'render-oregon',name:'Render · Oregon',base:'https://cynthia-proxy-oregon.onrender.com',lat:45.84,lng:-119.70,region:'Oregon, US',egress:'Boardman, Oregon, US',endpoints:['oregon','losangeles','seattle','sandiego']},
+  {id:'render-ohio',name:'Render · Ohio',base:'https://cynthia-proxy-ohio.onrender.com',lat:39.96,lng:-83.0,region:'Ohio, US',egress:'Columbus, Ohio, US',endpoints:['ohio','chicago','toronto','dallas']},
+  {id:'render-virginia',name:'Render · Virginia',base:'https://cynthia-proxy-virginia.onrender.com',lat:38.90,lng:-77.04,region:'Virginia, US',egress:'Washington, D.C., US',endpoints:['virginia','newyork','miami','saopaulo']},
+  {id:'render-frankfurt',name:'Render · Frankfurt',base:'https://cynthia-proxy-frankfurt.onrender.com',lat:50.11,lng:8.68,region:'Frankfurt, Germany',egress:'Frankfurt, Germany',endpoints:['frankfurt','london','amsterdam','paris']},
+  {id:'render-singapore',name:'Render · Singapore',base:'https://cynthia-proxy-singapore.onrender.com',lat:1.35,lng:103.82,region:'Singapore',egress:'Singapore',endpoints:['singapore','tokyo','sydney','seoul']}
 ];
+function renderRegionRoute(id){
+  var want=String(id||'');
+  for(var i=0;i<RENDER_REGIONS.length;i++){
+    var r=RENDER_REGIONS[i];
+    if(r.id===want)return r;
+    if(want.indexOf('render-')===0&&r.endpoints.indexOf(want.slice(7))>=0)return r;
+  }
+  return null;
+}
+function renderSlugFromHost(host){
+  var m=String(host||'').toLowerCase().match(/^cynthia-proxy-([a-z]+)\\.onrender\\.com$/);
+  return m?m[1]:'';
+}
+function renderRouteForHost(host){
+  var slug=renderSlugFromHost(host);
+  if(!slug)return null;
+  for(var i=0;i<RENDER_REGIONS.length;i++){
+    if(RENDER_REGIONS[i].endpoints.indexOf(slug)>=0)return RENDER_REGIONS[i];
+  }
+  return null;
+}
 function shellRoutes(){
   var custom=bGet('px_custom_route_v1','');
   var out=[
@@ -8952,7 +8994,7 @@ function earthSlerp(va,vb,t){
   return {x:va.x*w1+vb.x*w2,y:va.y*w1+vb.y*w2,z:va.z*w1+vb.z*w2};
 }
 function openRoutesPanel(){
-  var html='<p class="b-m-note">Spin the 3D Earth and pick a proxy region. Each route is a separate proxy copy with its own egress location — check latency and IP, then switch the whole browser or open just this page through it.</p>'+
+  var html='<p class="b-m-note">Spin the 3D Earth and pick a real egress region. Render provides five physical locations — Oregon, Ohio, Virginia, Frankfurt and Singapore; extra Render services are pooled as same-region failover endpoints. Pick a route, then use “Use selected route” to switch the whole browser or “Open page through route” for just this page.</p>'+
     '<div class="b-earth-wrap"><div class="b-earth-stage" id="b-earth-stage"><canvas id="b-earth-canvas" aria-label="3D proxy route globe"></canvas><span class="b-earth-badge">3D route map</span><span class="b-earth-tip" id="b-earth-tip">Drag to spin · click a node</span></div>'+
     '<div class="b-earth-side"><div class="b-m-section"><div class="b-m-title">Selected route</div><div class="b-m-kv" id="b-earth-info"><span>Route</span><strong>—</strong><span>Egress IP</span><strong>—</strong><span>Location</span><strong>—</strong></div></div><div class="b-m-section"><div class="b-m-title">Routes</div><div class="b-m-list" id="b-route-list"></div></div></div></div>'+
     '<div class="b-m-inline" style="margin-top:10px;flex-wrap:wrap"><button type="button" class="b-m-btn primary" id="b-route-use">Use selected route</button><button type="button" class="b-m-btn" id="b-route-open">Open page through route</button><button type="button" class="b-m-btn" id="b-route-direct">Open direct</button><span class="b-m-note" id="b-route-sel-label"></span></div>'+
@@ -8961,7 +9003,8 @@ function openRoutesPanel(){
   openShellModal({eyebrow:'Connection',title:'Proxy routes · 3D Earth',sub:'Choose where proxied traffic is fetched from.',wide:true,body:html,onClose:function(){if(earthRaf)cancelAnimationFrame(earthRaf);earthRaf=0;},onMount:function(body){
     var tab=activeTab();var target=tab?targetUrl(tab.url):'';
     var routes=shellRoutes();
-    var selected=routes[0];
+    var curRoute=v7CurrentRoute();
+    var selected=routes.filter(function(x){return x.id===curRoute.id;})[0]||routes[0];
     var stage=body.querySelector('#b-earth-stage');
     var cv=body.querySelector('#b-earth-canvas');
     var tip=body.querySelector('#b-earth-tip');
@@ -8975,30 +9018,35 @@ function openRoutesPanel(){
       list.innerHTML=routes.map(function(r){
         var st=routeState[r.id]||{};
         var on=selected&&selected.id===r.id;
+        var curOn=v7RouteIsCurrent(r);
+        var eps=r.endpoints&&r.endpoints.length?r.endpoints.length:1;
+        var sub=r.egress?(r.egress+(eps>1?' · '+eps+' endpoints':'')):r.base.replace(/^https?:\\/\\//,'');
+        if(curOn)sub+=' · current';
         var pill=st.status==='ok'?((st.ip?st.ip+' · ':'')+st.ms+' ms'):(st.status==='bad'?'offline / blocked':'checking…');
         var cls=st.status==='ok'?' ok':(st.status==='bad'?' err':'');
-        return '<button type="button" class="b-m-item b-earth-item'+(on?' on':'')+'" data-route-id="'+esc(r.id)+'" style="width:100%;text-align:left;cursor:pointer"><span class="b-m-ic plain">'+(on?'●':'○')+'</span><span class="b-m-item-main"><strong>'+esc(r.name)+'</strong><small>'+esc(r.base.replace(/^https?:\\/\\//,''))+'</small></span><span class="b-m-pill'+cls+'">'+esc(pill)+'</span></button>';
+        return '<button type="button" class="b-m-item b-earth-item'+(on?' on':'')+'" data-route-id="'+esc(r.id)+'" style="width:100%;text-align:left;cursor:pointer"><span class="b-m-ic plain">'+(on?'●':'○')+'</span><span class="b-m-item-main"><strong>'+esc(r.name)+'</strong><small>'+esc(sub)+'</small></span><span class="b-m-pill'+cls+'">'+esc(pill)+'</span></button>';
       }).join('');
       list.querySelectorAll('[data-route-id]').forEach(function(b){b.addEventListener('click',function(){var r=routes.find(function(x){return x.id===b.getAttribute('data-route-id');});if(r)selectRoute(r);});});
     }
     function paintInfo(){
       if(!selected)return;
       var st=routeState[selected.id]||{};
-      if(info)info.innerHTML='<span>Route</span><strong>'+esc(selected.name)+'</strong><span>Egress IP</span><strong>'+esc(st.ip||'checking…')+'</strong><span>Location</span><strong>'+esc(st.loc||selected.region||'unknown')+'</strong><span>Latency</span><strong>'+esc(st.status==='ok'&&st.ms?st.ms+' ms':(st.status==='bad'?'offline / blocked':'checking…'))+'</strong><span>Coordinates</span><strong>'+esc((Number(selected.lat)||0).toFixed(2)+'°, '+(Number(selected.lng)||0).toFixed(2)+'°')+'</strong>';
-      if(selLabel)selLabel.textContent='Selected: '+selected.name+(selected.base===location.origin?' (current)':'');
+      if(info)info.innerHTML='<span>Route</span><strong>'+esc(selected.name)+'</strong><span>Egress IP</span><strong>'+esc(st.ip||'checking…')+'</strong><span>Location</span><strong>'+esc(st.loc||selected.egress||selected.region||'unknown')+'</strong><span>Latency</span><strong>'+esc(st.status==='ok'&&st.ms?st.ms+' ms':(st.status==='bad'?'offline / blocked':'checking…'))+'</strong><span>Coordinates</span><strong>'+esc((Number(selected.lat)||0).toFixed(2)+'°, '+(Number(selected.lng)||0).toFixed(2)+'°')+'</strong>';
+      if(selLabel){var curOn=v7RouteIsCurrent(selected);selLabel.textContent='Selected: '+selected.name+(curOn?' (current route)':' · click “Use selected route” to switch');}
     }
     function selectRoute(r){
       if(!r)return;selected=r;paintList();paintInfo();
-      if(tip)tip.textContent='Selected '+r.name+' · '+r.region;
+      if(tip)tip.textContent='Selected '+r.name+' · '+(r.egress||r.region);
     }
     function useRoute(r){
       if(!r)return;
-      if(r.base===location.origin){closeShellModal();if(PX.toast)PX.toast('Already using this route');return;}
+      if(v7RouteIsCurrent(r)){closeShellModal();if(PX.toast)PX.toast('Already using '+r.name);return;}
+      try{if(PX.toast)PX.toast('Switching to '+r.name+'…',{duration:1400});}catch(e){}
       try{location.href=r.base.replace(/\\/$/,'')+'/';}catch(e){}
     }
     function openThrough(r){
       if(!target){if(PX.toast)PX.toast('Open a page first');return;}
-      if(r.base===location.origin){closeShellModal();navigateActive('/p/'+target);return;}
+      if(v7RouteIsCurrent(r)){closeShellModal();navigateActive('/p/'+target);return;}
       try{window.open(r.base.replace(/\\/$/,'')+'/p/'+target,'_blank','noopener');}catch(e){}
       closeShellModal();
     }
@@ -9011,18 +9059,20 @@ function openRoutesPanel(){
         clearTimeout(timer);
         var ms=Math.round(performance.now()-start);
         var ip=(d&&d.ip)||'';
-        routeState[r.id]={status:'ok',ms:ms,ip:ip,loc:''};
+        var loc=(d&&d.location)||r.egress||r.region||'';
+        routeState[r.id]={status:'ok',ms:ms,ip:ip,loc:loc};
         paintList();
         if(selected&&selected.id===r.id)paintInfo();
         if(!ip)return;
+        if(d&&d.location&&d.locationId&&d.locationId!=='unknown')return;
         fetch('https://ipwho.is/'+encodeURIComponent(ip),{cache:'no-store'}).then(function(x){return x.json();}).then(function(g){
           if(g&&g.success!==false){
             if(typeof g.latitude==='number'&&typeof g.longitude==='number'){r.lat=g.latitude;r.lng=g.longitude;}
-            routeState[r.id].loc=[g.city,g.region,g.country].filter(Boolean).join(', ')||r.region||'unknown';
+            routeState[r.id].loc=[g.city,g.region,g.country].filter(Boolean).join(', ')||loc||r.egress||r.region||'unknown';
             routeState[r.id].flag=g.flag&&g.flag.emoji||'';
             paintList();if(selected&&selected.id===r.id)paintInfo();
           }
-        }).catch(function(){routeState[r.id].loc=r.region||'proxy egress';paintList();});
+        }).catch(function(){routeState[r.id].loc=routeState[r.id].loc||loc||r.egress||r.region||'proxy egress';paintList();if(selected&&selected.id===r.id)paintInfo();});
       }).catch(function(){clearTimeout(timer);routeState[r.id]={status:'bad'};paintList();if(selected&&selected.id===r.id)paintInfo();});
     }
     function resizeEarth(){
@@ -11832,7 +11882,7 @@ function v7SmartTick(){
       var current=v7CurrentRoute();
       var curRes=null;
       for(var i=0;i<results.length;i++){if(results[i].route.id===current.id){curRes=results[i];break;}}
-      if(cfg.autoSwitch&&best&&best.route.base!==location.origin){
+      if(cfg.autoSwitch&&best&&!v7RouteIsCurrent(best.route)){
         var down=curRes&&!curRes.ok;
         var slow=curRes&&curRes.ok&&curRes.ms>Math.max(2600,best.ms*3+700);
         var lastSwitch=0;try{lastSwitch=Number(localStorage.getItem('px_v7_auto_switch_at')||0);}catch(e){}
@@ -11892,7 +11942,7 @@ function openSmartRoutePanel(){
       var best=scanBest;
       if(!best){var c=v7SmartCfg();if(c.base&&c.route){var r=v7RouteById(c.route);if(r)best={route:r,ms:c.ms};}}
       if(!best){if(PX.toast)PX.toast('Run a route test first');return;}
-      if(best.route.base===location.origin){closeShellModal();v7Toast('Already on the fastest route: '+best.route.name);return;}
+      if(v7RouteIsCurrent(best.route)){closeShellModal();v7Toast('Already on the fastest route: '+best.route.name);return;}
       try{location.href=best.route.base.replace(/\\/$/,'')+'/';}catch(e){}
     });
     runScan();
@@ -11903,7 +11953,7 @@ function openSmartRoutePanel(){
 var V7_SITE_ROUTE_KEY='px_site_route_rules_v1';
 function v7SiteRouteMap(){var m=bGet(V7_SITE_ROUTE_KEY,{});return m&&typeof m==='object'?m:{};}
 function v7SaveSiteRouteMap(m){bSet(V7_SITE_ROUTE_KEY,m);}
-function v7RouteById(id){var l=shellRoutes();for(var i=0;i<l.length;i++)if(l[i].id===id)return l[i];return null;}
+function v7RouteById(id){var l=shellRoutes();for(var i=0;i<l.length;i++)if(l[i].id===id)return l[i];return renderRegionRoute(id);}
 function v7HostBase(h){h=String(h||'').toLowerCase().split(':')[0];var p=h.split('.');return p.length>2?p.slice(-2).join('.'):h;}
 function v7HostRuleRoute(host){
   var m=v7SiteRouteMap();host=String(host||'').toLowerCase().replace(/^www\\./,'');
@@ -11917,7 +11967,7 @@ function v7ApplySiteRoute(path){
   var target=targetUrl(path);if(!target)return false;
   var host='';try{host=new URL(target).hostname.toLowerCase();}catch(e){return false;}
   var rid=v7HostRuleRoute(host);if(!rid||rid==='origin')return false;
-  var route=v7RouteById(rid);if(!route||route.base===location.origin)return false;
+  var route=v7RouteById(rid);if(!route||v7RouteIsCurrent(route))return false;
   var dest=route.base.replace(/\\/$/,'')+'/p/'+target;
   v7Toast('Site rule: opening '+host+' through '+route.name,{duration:2200});
   try{window.open(dest,'_blank','noopener');}catch(e){try{location.href=dest;}catch(err){}}
@@ -11945,7 +11995,7 @@ function openSiteRouteRulesPanel(){
       list.querySelectorAll('[data-v7-sr-open]').forEach(function(b){b.addEventListener('click',function(){
         var m=v7SiteRouteMap();var h=b.getAttribute('data-v7-sr-open');var rid=m[h];var r=rid?v7RouteById(rid):null;
         var u=tab?targetUrl(tab.url):'';if(!u||!siteKeyForTab(tab)||siteKeyForTab(tab)!==h){u='https://'+h+'/';}
-        if(r&&r.base!==location.origin){try{window.open(r.base.replace(/\\/$/,'')+'/p/'+u,'_blank','noopener');}catch(e){}closeShellModal();}
+        if(r&&!v7RouteIsCurrent(r)){try{window.open(r.base.replace(/\\/$/,'')+'/p/'+u,'_blank','noopener');}catch(e){}closeShellModal();}
         else{navigateActive('/p/'+u);closeShellModal();}
       });});
     }
@@ -11970,11 +12020,20 @@ var v7PeekCache={};
 function v7TrafficLog(){var l=bGet(V7_TRAFFIC_KEY,[]);return Array.isArray(l)?l:[];}
 function v7RequestLog(){var l=bGet(V7_REQ_KEY,[]);return Array.isArray(l)?l:[];}
 function v7CurrentRoute(){
+  var host='';try{host=location.hostname;}catch(e){}
+  var rr=renderRouteForHost(host);
+  if(rr)return rr;
   var routes=shellRoutes();
   for(var i=0;i<routes.length;i++){
+    if(routes[i].id==='origin')continue;
     try{if(String(routes[i].base).replace(/\\/$/,'')===location.origin)return routes[i];}catch(e){}
   }
   return {id:'origin',name:'This route',base:location.origin,region:'Auto'};
+}
+function v7RouteIsCurrent(r){
+  if(!r)return false;
+  var cur=v7CurrentRoute();
+  return !!(cur&&cur.id===r.id);
 }
 function v7TrackStart(tab,path){
   if(!tab||!path)return;
@@ -12151,6 +12210,7 @@ var V7_REGION_PRESETS_KEY='px_region_presets_v1';
 var V7_BUILTIN_PRESETS=[
   {id:'fastest',name:'Fastest · Smart Route',route:'smart',builtin:true},
   {id:'us-west',name:'US West · Oregon',route:'render-oregon',builtin:true},
+  {id:'us-central',name:'US Central · Ohio',route:'render-ohio',builtin:true},
   {id:'us-east',name:'US East · Virginia',route:'render-virginia',builtin:true},
   {id:'europe',name:'Europe · Frankfurt',route:'render-frankfurt',builtin:true},
   {id:'asia',name:'Asia Pacific · Singapore',route:'render-singapore',builtin:true},
@@ -12167,7 +12227,7 @@ function v7UsePreset(p){
   if(p.route==='smart'){closeShellModal();openSmartRoutePanel();return;}
   var r=v7RouteById(p.route);if(!r){v7Toast('That route is no longer available',{error:true});return;}
   try{bSet('px_region_preset_active_v1',p.id);}catch(e){}
-  if(r.base===location.origin){v7Toast('Already using '+r.name);return;}
+  if(v7RouteIsCurrent(r)){v7Toast('Already using '+r.name);return;}
   v7Toast('Switching to '+r.name+'…',{duration:1600});
   try{location.href=r.base.replace(/\\/$/,'')+'/';}catch(e){}
 }
@@ -13879,7 +13939,7 @@ function v7OnFrameLoad(tab){
     var title=doc.title||'';
     if(v7SmartCfg().enabled&&/could not|couldn.t load|proxy error|upstream|unreachable/i.test(title)){
       var cfg=v7SmartCfg();var best=v7RouteById(cfg.route);
-      if(cfg.failover!==false&&best&&best.base!==location.origin)v7Toast('This route had trouble loading the page — Smart Route recommends '+best.name,{duration:2800});
+      if(cfg.failover!==false&&best&&!v7RouteIsCurrent(best))v7Toast('This route had trouble loading the page — Smart Route recommends '+best.name,{duration:2800});
     }
   }catch(e){}
 }
@@ -13909,7 +13969,7 @@ function v7BindFrame(tab,doc){
       var url=v7LinkTargetFrom(raw,tab);if(!url)return;
       var host='';try{host=new URL(url).hostname.toLowerCase();}catch(e){return;}
       var rid=v7HostRuleRoute(host);if(!rid||rid==='origin')return;
-      var route=v7RouteById(rid);if(!route||route.base===location.origin)return;
+      var route=v7RouteById(rid);if(!route||v7RouteIsCurrent(route))return;
       if(a.hasAttribute&&a.hasAttribute('download'))return;
       ev.preventDefault();ev.stopImmediatePropagation();
       v7Toast('Site rule: opening '+host+' through '+route.name,{duration:2000});
@@ -16725,9 +16785,10 @@ ${renderTopbar({ runtime, active: 'tools' })}
   });
 }
 
-function renderWhoamiPage({ runtime, egressIp, requestHeaders }) {
+function renderWhoamiPage({ runtime, egressIp, egressLocation, requestHeaders }) {
   const ua = requestHeaders.get('user-agent') || DEFAULT_UA;
   const lang = requestHeaders.get('accept-language') || 'en-US,en;q=0.9';
+  const locLabel = egressLocation && egressLocation.label ? egressLocation.label : '';
   const rows = [
     ['IP address', egressIp || 'unavailable right now'],
     ['User-Agent', ua],
@@ -16753,9 +16814,9 @@ ${renderTopbar({ runtime, active: 'whoami' })}
       <p>What a site sees if you visit it without Cynthia Browser. Your browser fetches this from api.ipify.org right now, not through the proxy.</p>
     </section>
     <section class="seen-card accent">
-      <div class="seen-label">Through Cynthia Browser</div>
+      <div class="seen-label">Through Cynthia Browser${locLabel ? ` · ${escapeHtml(locLabel)}` : ''}</div>
       <div class="seen-ip" id="proxy-ip">${escapeHtml(egressIp || 'unavailable')}</div>
-      <p>What a site sees when you open it through Cynthia Browser: the proxy’s outbound IP (cached for a few minutes). Other visitors to Cynthia Browser share this address.</p>
+      <p>What a site sees when you open it through Cynthia Browser: the proxy’s outbound IP${locLabel ? ` from <strong>${escapeHtml(locLabel)}</strong>` : ''} (cached for a few minutes). Other visitors on the same route share this address.</p>
     </section>
   </div>
   <section class="seen-card" style="margin-top:16px">
@@ -17268,7 +17329,8 @@ async function handleCompare(request, url, options) {
 async function handleWhoami(request, url, options) {
   const runtime = options.runtime || 'Cloudflare Workers';
   const egressIp = await fetchEgressIp();
-  return htmlResponse(renderWhoamiPage({ runtime, egressIp, requestHeaders: request.headers }));
+  const egressLocation = egressLocationForHost(new URL(request.url).hostname);
+  return htmlResponse(renderWhoamiPage({ runtime, egressIp, egressLocation, requestHeaders: request.headers }));
 }
 
 function sanitizeFilename(name) {
@@ -17366,10 +17428,10 @@ const APP_PRIMARY_URL = 'https://cynthia-browser.pages.dev/';
 const APP_WORKER_URL = 'https://cynthia-browser.crookshanksgamingyt.workers.dev/';
 const APP_MIRROR_URL = 'https://cynthia-proxy-oregon.onrender.com/';
 const APP_EXTRA_MIRRORS = [
+  ['Render · Ohio', 'https://cynthia-proxy-ohio.onrender.com/'],
   ['Render · Virginia', 'https://cynthia-proxy-virginia.onrender.com/'],
   ['Render · Frankfurt', 'https://cynthia-proxy-frankfurt.onrender.com/'],
   ['Render · Singapore', 'https://cynthia-proxy-singapore.onrender.com/'],
-  ['Render · London', 'https://cynthia-proxy-london.onrender.com/'],
 ];
 
 function windowsLauncherCmd() {
@@ -19102,7 +19164,16 @@ export async function handleRequest(request, options = {}) {
     if (path === '/api/search') return await handleApiSearch(url);
     if (path === '/api/egress') {
       const ip = await fetchEgressIp();
-      return jsonResponse({ ip, runtime }, 200, { 'cache-control': 'public, max-age=300, stale-while-revalidate=3600', 'access-control-allow-origin': '*' });
+      const loc = egressLocationForHost(url.hostname);
+      return jsonResponse({
+        ip,
+        runtime,
+        location: loc.label,
+        locationId: loc.id,
+        city: loc.city,
+        region: loc.region,
+        country: loc.country,
+      }, 200, { 'cache-control': 'public, max-age=300, stale-while-revalidate=3600', 'access-control-allow-origin': '*' });
     }
     if (path === '/api/routebench') {
       const want = parseInt(url.searchParams.get('bytes') || '131072', 10) || 131072;
