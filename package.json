@@ -1,0 +1,24 @@
+{
+  "name": "proxy",
+  "version": "6.0.0",
+  "private": true,
+  "description": "Cynthia Browser — a multi-tab browser shell, web proxy and AI reading companion that runs on Cloudflare Workers and Render.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node src/server.js",
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/core.test.mjs",
+    "check": "node scripts/build.mjs && node --check src/core.js && node --check src/server.js && node --check src/worker.js && node --check public/assets/cynthia-v6.js && node --test test/core.test.mjs",
+    "deploy": "node scripts/build.mjs && wrangler deploy",
+    "deploy:dry": "node scripts/build.mjs && wrangler deploy --dry-run --outdir dist",
+    "build:pages": "node scripts/build.mjs && node scripts/build-pages.mjs",
+    "deploy:pages": "node scripts/build.mjs && node scripts/build-pages.mjs && cd pages && wrangler pages deploy --branch main --commit-dirty=true"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4"
+  }
+}

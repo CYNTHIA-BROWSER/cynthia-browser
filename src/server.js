@@ -1,0 +1,290 @@
+/**
+ * Node.js entry point for Render (and local development).
+ * Bridges Node's http server to the Web-standard handler in core.js.
+ * Static PWA / extension files from ./public are served directly here, the
+ * same way Cloudflare's static-assets binding serves them in production.
+ */
+import http from 'node:http';
+import https from 'node:https';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { createGzip } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { handleRequest, websocketUpstream, CYNTHIA_VERSION } from './core.js';
+
+const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || '0.0.0.0';
+const runtime = process.env.RENDER ? 'Render' : 'Node.js (local)';
+const MAX_BODY_BYTES = 20 * 1024 * 1024;
+const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.woff2': 'font/woff2',
+  '.ico': 'image/x-icon',
+  '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.zip': 'application/zip',
+};
+
+const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg', '.md', '.txt']);
+
+const STATIC_FILES = new Set([
+  '/manifest.webmanifest',
+  '/sw.js',
+  '/icon.svg',
+  '/favicon.ico',
+  '/favicon.svg',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/extension/manifest.json',
+  '/extension/background.js',
+  '/extension/README.md',
+  '/extension/cynthia-browser-opener.zip',
+]);
+
+async function tryStatic(pathname, method) {
+  if (method !== 'GET' && method !== 'HEAD') return null;
+  const isAsset = pathname.startsWith('/assets/') && /^\/assets\/[A-Za-z0-9._-]+$/.test(pathname);
+  if (!STATIC_FILES.has(pathname) && !isAsset) return null;
+  const filePath = path.join(PUBLIC_DIR, pathname);
+  if (!filePath.startsWith(PUBLIC_DIR + path.sep)) return null;
+  try {
+    const info = await stat(filePath);
+    if (!info.isFile()) return null;
+    const ext = path.extname(filePath).toLowerCase();
+    const etag = '"' + info.size.toString(16) + '-' + Math.floor(info.mtimeMs).toString(16) + '"';
+    const headers = {
+      'content-type': MIME[ext] || 'application/octet-stream',
+      'cache-control': isAsset ? 'public, max-age=31536000, immutable' : pathname === '/sw.js' ? 'no-cache' : 'public, max-age=3600',
+      etag,
+      'last-modified': info.mtime.toUTCString(),
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+      'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+      'x-cynthia-version': CYNTHIA_VERSION,
+    };
+    if (pathname === '/sw.js') headers['service-worker-allowed'] = '/';
+    return { filePath, info, ext, headers, isAsset };
+  } catch {
+    return null;
+  }
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(chunks.length ? Buffer.concat(chunks) : null));
+    req.on('error', reject);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+    const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim() || 'http';
+    const url = new URL(req.url || '/', `${proto}://${host}`);
+    const method = (req.method || 'GET').toUpperCase();
+
+    const started = Date.now();
+    const staticHit = await tryStatic(url.pathname, method);
+    if (staticHit) {
+      if (req.headers['if-none-match'] === staticHit.headers.etag) {
+        res.writeHead(304, staticHit.headers);
+        res.end();
+        return;
+      }
+      const accept = String(req.headers['accept-encoding'] || '');
+      const useGzip = accept.includes('gzip') && COMPRESSIBLE.has(staticHit.ext) && staticHit.info.size > 512;
+      const outHeaders = { ...staticHit.headers };
+      if (useGzip) outHeaders['content-encoding'] = 'gzip';
+      outHeaders.vary = 'Accept-Encoding';
+      outHeaders['server-timing'] = 'cynthia;dur=' + (Date.now() - started);
+      res.writeHead(200, outHeaders);
+      if (method === 'HEAD') {
+        res.end();
+        return;
+      }
+      const stream = createReadStream(staticHit.filePath);
+      if (useGzip) await pipeline(stream, createGzip({ level: 6 }), res);
+      else await pipeline(stream, res);
+      return;
+    }
+
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(req.headers)) {
+      if (Array.isArray(value)) {
+        for (const v of value) headers.append(key, v);
+      } else if (value !== undefined) {
+        headers.set(key, value);
+      }
+    }
+
+    const body = method === 'GET' || method === 'HEAD' ? null : await readBody(req);
+
+    const request = new Request(url, {
+      method,
+      headers,
+      body: body || undefined,
+    });
+
+    const env = {
+      ACCESS_KEY: process.env.ACCESS_KEY || '',
+    };
+    const response = await handleRequest(request, { runtime, env });
+
+    res.statusCode = response.status;
+    if (response.statusText) res.statusMessage = response.statusText;
+
+    const setCookies = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : [];
+    for (const [key, value] of response.headers) {
+      if (key.toLowerCase() === 'set-cookie') continue;
+      res.setHeader(key, value);
+    }
+    if (setCookies.length) res.setHeader('set-cookie', setCookies);
+    if (!res.hasHeader('x-content-type-options')) res.setHeader('x-content-type-options', 'nosniff');
+    if (!res.hasHeader('referrer-policy')) res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
+    if (!res.hasHeader('permissions-policy')) res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+    if (!res.hasHeader('x-cynthia-version')) res.setHeader('x-cynthia-version', CYNTHIA_VERSION);
+    if (!res.hasHeader('server-timing')) res.setHeader('server-timing', 'cynthia;dur=' + (Date.now() - started));
+
+    if (!response.body || method === 'HEAD') {
+      res.end();
+      return;
+    }
+
+    await pipeline(Readable.fromWeb(response.body), res);
+  } catch (error) {
+    console.error('[proxy] request failed:', error);
+    if (!res.headersSent) {
+      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+    }
+    if (!res.writableEnded) res.end('Cynthia Browser internal error');
+  }
+});
+
+function rejectUpgrade(socket, status, statusText) {
+  try {
+    socket.write('HTTP/1.1 ' + status + ' ' + statusText + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+  } catch {
+    /* ignore */
+  }
+  try {
+    socket.destroy();
+  } catch {
+    /* ignore */
+  }
+}
+
+server.on('upgrade', (req, socket, head) => {
+  try {
+    const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+    const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim() || 'http';
+    const proxyUrl = new URL(req.url || '/', `${proto}://${host}`);
+    if (proxyUrl.pathname !== '/ws') {
+      rejectUpgrade(socket, 404, 'Not Found');
+      return;
+    }
+    const reqHeaders = new Headers();
+    for (const [key, value] of Object.entries(req.headers)) {
+      if (Array.isArray(value)) for (const v of value) reqHeaders.append(key, v);
+      else if (value !== undefined) reqHeaders.set(key, value);
+    }
+    const info = websocketUpstream(reqHeaders, proxyUrl, proxyUrl.searchParams.get('url') || '');
+    if (!info) {
+      rejectUpgrade(socket, 400, 'Bad Request');
+      return;
+    }
+    if (info.blocked) {
+      rejectUpgrade(socket, 403, 'Forbidden');
+      return;
+    }
+    const mod = info.url.startsWith('https:') ? https : http;
+    const upHeaders = {};
+    for (const [key, value] of info.headers) upHeaders[key] = value;
+    const upReq = mod.request(info.url, { method: 'GET', headers: upHeaders });
+    upReq.on('upgrade', (upRes, upSocket, upHead) => {
+      const clientKey = String(req.headers['sec-websocket-key'] || '');
+      const accept = createHash('sha1')
+        .update(clientKey + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+        .digest('base64');
+      let out = 'HTTP/1.1 101 Switching Protocols\r\n';
+      const h = upRes.headers;
+      out += 'Upgrade: websocket\r\n';
+      out += 'Connection: Upgrade\r\n';
+      out += 'Sec-WebSocket-Accept: ' + accept + '\r\n';
+      if (h['sec-websocket-protocol']) out += 'Sec-WebSocket-Protocol: ' + h['sec-websocket-protocol'] + '\r\n';
+      out += '\r\n';
+      try {
+        socket.setNoDelay(true);
+        upSocket.setNoDelay(true);
+      } catch {
+        /* ignore */
+      }
+      socket.write(out);
+      if (upHead && upHead.length) socket.write(upHead);
+      if (head && head.length) upSocket.write(head);
+      upSocket.pipe(socket);
+      socket.pipe(upSocket);
+      const close = () => {
+        try {
+          socket.destroy();
+        } catch {
+          /* ignore */
+        }
+        try {
+          upSocket.destroy();
+        } catch {
+          /* ignore */
+        }
+      };
+      socket.on('error', close);
+      upSocket.on('error', close);
+      socket.on('close', close);
+      upSocket.on('close', close);
+    });
+    upReq.on('response', (upRes) => {
+      console.error('[ws] upstream refused upgrade:', upRes.statusCode);
+      rejectUpgrade(socket, 502, 'Bad Gateway');
+    });
+    upReq.on('error', (error) => {
+      console.error('[ws] upstream error:', error.message);
+      rejectUpgrade(socket, 502, 'Bad Gateway');
+    });
+    upReq.end();
+  } catch (error) {
+    console.error('[ws] upgrade handler failed:', error && error.message);
+    rejectUpgrade(socket, 502, 'Bad Gateway');
+  }
+});
+
+server.headersTimeout = 35_000;
+server.requestTimeout = 35_000;
+server.keepAliveTimeout = 30_000;
+
+server.listen(PORT, HOST, () => {
+  console.log(`Cynthia Browser listening on http://${HOST}:${PORT} (runtime: ${runtime})`);
+});

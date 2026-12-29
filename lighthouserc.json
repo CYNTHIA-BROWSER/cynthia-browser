@@ -1,0 +1,19 @@
+{
+  "ci": {
+    "collect": {
+      "url": ["http://127.0.0.1:3211/", "http://127.0.0.1:3211/library"],
+      "numberOfRuns": 1,
+      "settings": { "preset": "desktop" }
+    },
+    "assert": {
+      "assertions": {
+        "categories:performance": ["warn", { "minScore": 0.75 }],
+        "categories:accessibility": ["warn", { "minScore": 0.85 }],
+        "categories:best-practices": ["warn", { "minScore": 0.85 }],
+        "resource-summary:script:size": ["error", { "maxNumericValue": 550000 }],
+        "resource-summary:stylesheet:size": ["error", { "maxNumericValue": 450000 }]
+      }
+    },
+    "upload": { "target": "temporary-public-storage" }
+  }
+}
