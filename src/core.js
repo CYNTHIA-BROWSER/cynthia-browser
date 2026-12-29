@@ -4233,7 +4233,7 @@ html[data-theme="light"] .btab-close:hover{background:rgba(15,23,42,.08)}
 .b-shell-stars{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:0;opacity:.95;display:none}
 .browser.has-page .b-shell-stars{display:block}
 html[data-resolved-theme="light"] .b-shell-stars{filter:invert(1) brightness(.55);opacity:.55}
-.b-meteor-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;display:none;opacity:.9}
+.b-meteor-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;display:none;opacity:.9}
 html[data-resolved-theme="light"] .b-meteor-layer{filter:brightness(.72) saturate(1.3);opacity:.75}
 .browser.has-page .browser-start{display:none}
 .browser.has-page .browser-panes{display:block}
@@ -5944,7 +5944,7 @@ function splitClean(path){
   var origin='',rest=[];
   s.split('&').forEach(function(kv){
     if(!kv)return;
-    if(kv.indexOf('__cynthia=')===0){try{origin=decodeURIComponent(kv.slice(7));}catch(e){origin='';}}
+    if(kv.indexOf('__cynthia=')===0){try{origin=decodeURIComponent(kv.slice(10));}catch(e){origin='';}}
     else rest.push(kv);
   });
   var ol=origin.toLowerCase();if(ol.indexOf('http://')!==0&&ol.indexOf('https://')!==0)return null;
@@ -7151,7 +7151,7 @@ function onFrameLoad(tab){
 function go(raw){
   var v=trim(raw);if(!v)return;
   var low=v.toLowerCase();
-  if(v.indexOf('cynthia://')===0){var rest=v.slice(7);navigateActive(rest?'/'+rest:'');return;}
+  if(v.indexOf('cynthia://')===0){var rest=v.slice(10);navigateActive(rest?'/'+rest:'');return;}
   if(v.charAt(0)==='/'){navigateActive(v);return;}
   if(low.indexOf('reader:')===0){var r=trim(v.slice(7));if(looksUrl(r)){navigateActive('/read/'+normalizeUrl(r));return;}}
   var bang=parseBang(v);
@@ -10625,6 +10625,19 @@ function cMountStars(cv,doc,win,standalone){
       y:Math.max(0,Math.min(H,(e.clientY-r.top)*(H/rh)))
     };
   }
+  function topClip(){
+    if(!standalone||cv.id!=='b-shell-stars')return 0;
+    var ch=doc.querySelector('.browser-chrome');
+    if(!ch)return 0;
+    try{var cs=win.getComputedStyle?win.getComputedStyle(ch):null;if(cs&&(cs.display==='none'||cs.visibility==='hidden'))return 0;}catch(e){}
+    var r=ch.getBoundingClientRect();
+    if(!r||r.height<=0)return 0;
+    var cr=cv.getBoundingClientRect();
+    var rh=cr.height||H;
+    var y=r.bottom-cr.top;
+    if(rh>0)y=y*(H/rh);
+    return Math.max(0,Math.min(H,y));
+  }
   function onMove(e){
     if(e&&typeof e.clientX==='number'){ptr.cx=e.clientX;ptr.cy=e.clientY;}
     var p=pointerPos(e);
@@ -10655,13 +10668,15 @@ function cMountStars(cv,doc,win,standalone){
     raf=0;if(!cv.isConnected)return;if(!standalone&&cv.offsetParent===null)return;
     ctx.clearRect(0,0,W,H);
     var now=t||0;
+    var clipTop=topClip();
+    var ptrIn=ptr.active&&ptr.y>=clipTop;
     // background stars stay fixed in their own area; only the nearby links react to the cursor
     for(var i=0;i<stars.length;i++){
       var st=stars[i];var tw=0.45+0.55*(0.5+0.5*Math.sin(now*0.001*st.s+st.p));
       if(!reduce){st.x+=st.dx;st.y+=st.dy;if(st.x<-2)st.x=W+2;if(st.x>W+2)st.x=-2;if(st.y<-2)st.y=H+2;if(st.y>H+2)st.y=-2;}
       var sx=st.x,sy=st.y;
       var near=0;
-      if(ptr.active){
+      if(ptrIn&&sy>=clipTop){
         var sdx=sx-ptr.x,sdy=sy-ptr.y;var sd=Math.sqrt(sdx*sdx+sdy*sdy);
         var linkR=Math.min(172,Math.max(W,H)*0.19);
         if(sd<linkR){
@@ -10674,6 +10689,7 @@ function cMountStars(cv,doc,win,standalone){
       var att=tw*0.55+near*0.5;
       ctx.beginPath();ctx.arc(sx,sy,st.r+near*0.55,0,6.283);ctx.fillStyle='rgba(214,224,255,'+(Math.min(1,att)).toFixed(3)+')';ctx.fill();
     }
+    if(clipTop>0){ctx.save();ctx.beginPath();ctx.rect(0,clipTop,W,H-clipTop);ctx.clip();}
 
     // faint trail sparks
     for(var ti=trail.length-1;ti>=0;ti--){
@@ -10729,7 +10745,7 @@ function cMountStars(cv,doc,win,standalone){
       if(!reduce){
         var tx=n.hx+Math.sin(now*0.00034+n.ph)*n.amp+Math.sin(now*0.00013+n.ph*2.1)*2.2;
         var ty=n.hy+Math.cos(now*0.00029+n.ph*1.6)*n.amp+Math.cos(now*0.00011+n.ph*1.3)*2;
-        if(ptr.active){
+        if(ptrIn){
           var pdx=ptr.x-tx,pdy=ptr.y-ty;var pd=Math.sqrt(pdx*pdx+pdy*pdy)||1;
           var localR=Math.min(W,H)*0.32+70;
           if(pd<localR){
@@ -10748,7 +10764,7 @@ function cMountStars(cv,doc,win,standalone){
       }
       var pulse=0.55+0.45*Math.sin(now*0.0011+n.p);
       var glow=0;
-      if(ptr.active){
+      if(ptrIn){
         var cdx=ptr.x-n.x,cdy=ptr.y-n.y;var cd=Math.sqrt(cdx*cdx+cdy*cdy)||1;
         var connR=Math.min(Math.max(W,H)*0.34,300);
         if(cd<connR){
@@ -10773,7 +10789,7 @@ function cMountStars(cv,doc,win,standalone){
     }
 
     // cursor hub halo, ring and core
-    if(ptr.active){
+    if(ptrIn){
       var hR=118;
       var rg=ctx.createRadialGradient(ptr.x,ptr.y,0,ptr.x,ptr.y,hR);
       rg.addColorStop(0,'rgba(196,206,255,0.2)');
@@ -10791,6 +10807,7 @@ function cMountStars(cv,doc,win,standalone){
       ctx.fillStyle=cg;ctx.beginPath();ctx.arc(ptr.x,ptr.y,8,0,6.283);ctx.fill();
       ctx.beginPath();ctx.arc(ptr.x,ptr.y,2,0,6.283);ctx.fillStyle='rgba(255,255,255,0.96)';ctx.fill();
     }
+    if(clipTop>0)ctx.restore();
     if(!reduce)raf=nextRAF(draw);
   }
   resize();
@@ -10841,8 +10858,9 @@ function cMountMeteorLayer(){
   function active(){
     if(state.home||reduce)return false;
     var at=activeTab();if(!at||!at.url)return false;
-    if(isInternal(at.url))return false;
-    return at.url.indexOf('/p/')===0||!!splitClean(at.url);
+    // Large background meteors only render behind internal cosmic pages.
+    // Never paint them over proxied websites.
+    return isInternal(at.url);
   }
   function measure(){
     var host=cv.parentElement||document.body;
@@ -15000,6 +15018,7 @@ function renderHome({ runtime }) {
     <div class="b-bookmarks" id="b-bookmarks" aria-label="Bookmarks bar" hidden></div>
   </header>
   <section class="browser-view" id="browser-view">
+    <canvas class="b-meteor-layer" id="b-meteor-layer" aria-hidden="true"></canvas>
     <aside class="b-sidebar" id="b-sidebar" aria-label="Vertical tabs" hidden></aside>
     <div class="browser-start" id="browser-start">
       <canvas class="c-stars" id="c-stars" aria-hidden="true"></canvas>
@@ -15093,7 +15112,6 @@ function renderHome({ runtime }) {
       </div>
     </div>
     <div class="browser-panes" id="browser-panes"></div>
-    <canvas class="b-meteor-layer" id="b-meteor-layer" aria-hidden="true"></canvas>
     <div class="bfind" id="b-find" role="search" aria-label="Find in page" hidden>
       <span class="bfind-ic" aria-hidden="true">${browserIcon('search')}</span>
       <input id="b-find-input" type="text" placeholder="Find in page…" spellcheck="false" autocomplete="off" aria-label="Find in page">
