@@ -1,5 +1,5 @@
 {
-  "builtAt": "2026-12-29T04:07:57.392Z",
+  "builtAt": "2026-12-29T17:43:49.577Z",
   "assets": {
     "css": {
       "source": "cynthia-v6.css",
@@ -22,12 +22,48 @@
       "budget": 40960,
       "withinBudget": true,
       "cspHash": "'sha256-YCVOsi6h+q6zoN0d4Y4Gr9ZD3TBn2Z1LX6A9S75I3UA='"
+    },
+    "shellCss": {
+      "source": "src/core.js#BASE_CSS+PREMIUM_CSS",
+      "minified": "cynthia-shell.min.css",
+      "hashed": "cynthia-shell.bbefe46bdf.css",
+      "sha256": "7ffd7e02e8a92c8f0de54079f2272d524e8af72c9e7d5388cf68b8a60c75da5b",
+      "minifiedSha256": "bbefe46bdf0fb2078ef04155b5e94da8294da7de71f5b9eaf5e25d5249782b6e",
+      "bytes": 292742,
+      "budget": 327680,
+      "withinBudget": true,
+      "cspHash": "'sha256-u+/ka98PsgeO8EFVtelNqClNp95x9bnq9eJdUkl4K24='"
+    },
+    "shellJs": {
+      "source": "src/core.js#APP_JS+IP_CHIP_JS+PREMIUM_JS",
+      "minified": "cynthia-shell.min.js",
+      "hashed": "cynthia-shell.9a6445d916.js",
+      "sha256": "c68c0ca28988b70fcad3a888626eadb84cd7a63655964bb5fb34b603820cadee",
+      "minifiedSha256": "9a6445d9161987387ccae276a5d92acf80891e5e358b017fae1ea9350bf9cc3c",
+      "bytes": 61139,
+      "budget": 92160,
+      "withinBudget": true,
+      "cspHash": "'sha256-mmRF2RYZhzh8yuJ2pdkqz4CJHl41iwF/rh6pNQv5zDw='"
+    },
+    "shellBrowserJs": {
+      "source": "src/core.js#HOME_JS+BROWSER_JS",
+      "minified": "cynthia-browser.min.js",
+      "hashed": "cynthia-browser.108202b0f7.js",
+      "sha256": "39e33c3b2afa83e1ee0969e90ecf8b4cb233801f3da559d8f68005f7f1eeda18",
+      "minifiedSha256": "108202b0f7ea2af3c09902b4cfd95b5ecb35c9a634af263d348271d22d8f4c4c",
+      "bytes": 614379,
+      "budget": 737280,
+      "withinBudget": true,
+      "cspHash": "'sha256-EIICsPfqKvPAmQK0z9lbXss1yaY0ryY9NIJx0i2PTEw='"
     }
   },
   "budgets": {
     "css": true,
-    "js": true
+    "js": true,
+    "shellCss": true,
+    "shellJs": true,
+    "shellBrowserJs": true
   },
   "version": "6.0.0",
-  "revision": "eec63e5a"
+  "revision": "43ef990a"
 }

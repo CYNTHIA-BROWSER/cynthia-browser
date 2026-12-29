@@ -333,13 +333,16 @@ extractive sentence scoring.
   serves the Library shell/manifest, and network-first handles `/` navigation with an offline
   fallback. Offline-saved articles live in the Cache API; proxied pages, APIs, summaries and downloads
   are never intercepted.
-- **v6 performance notes.** The shell's core BASE/PREMIUM CSS and browser kernel remain inline
-  critical payloads for first-paint reliability (with route-matched pruning left as a future
-  build-time optimisation); the `cynthia-v6` layer is external, deferred and immutable-cached.
-  Proxied HTML is still fetched fully into memory before rewriting (Workers `HTMLRewriter`
-  streaming rewrite is not wired in yet), and summary interactions use a cancellable request plus
-  a cached result. Screenshot/PDF/QR caches are
-  per-isolate bounded memory (no R2 bucket is bound); Cloudflare cache rules are recommended
+- **v6 performance notes.** The shell's BASE/PREMIUM CSS and JS kernel are extracted at build
+  time into content-hashed, minified, immutable assets (`cynthia-shell.*`, `cynthia-browser.*`)
+  so HTML stays small and repeat navigations hit browser/CDN cache; only the tiny theme boot
+  script stays inline. The `cynthia-v6` layer is external, deferred and immutable-cached. The
+  injected proxy toolbar is also served as a hashed same-origin asset instead of ~25 KB of inline
+  JS per proxied page. On Node/Render, static files are precompressed (br/gzip) in memory and
+  compressible dynamic responses stream through gzip. Proxied HTML is still fetched fully into
+  memory before rewriting (Workers `HTMLRewriter` streaming rewrite is not wired in yet), and
+  summary interactions use a cancellable request plus a cached result. Screenshot/PDF/QR caches
+  are per-isolate bounded memory (no R2 bucket is bound); Cloudflare cache rules are recommended
   for static assets (see `public/_headers`), while private/proxied HTML stays uncached by CDN
   unless cacheable by the in-isolate cookie-safe cache. True per-site wildcard origin isolation
   still needs the custom domain + wildcard DNS.

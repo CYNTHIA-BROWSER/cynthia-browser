@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   handleRequest,
   isUrlLike,
@@ -131,7 +132,7 @@ test('rewriteHtml rewrites links, assets, forms, srcset, inline styles and SVG',
   assert.match(out, /content="5; url=\/p\/https:\/\/example\.com\/next"/);
   assert.match(out, /<iframe src="\/p\/https:\/\/embed\.example\.com\/widget">/);
   assert.match(out, /window\.__PROXY_TARGET__=T/);
-  assert.match(out, /__proxy_bar__/);
+  assert.match(out, /<script data-proxy="toolbar" src="\/__cynthia\/toolbar\.[0-9a-f]{8}\.js"><\/script>/);
   assert.ok(out.indexOf('data-proxy="runtime"') < out.indexOf('app.js'));
 });
 
@@ -148,6 +149,16 @@ test('rewriteHtml handles markup without a head or body', () => {
   assert.match(out, /^<script data-proxy="runtime">/);
   assert.match(out, /href="\/p\/https:\/\/example\.com\/x"/);
   assert.match(out, /data-proxy="toolbar"/);
+});
+
+test('external toolbar asset is served with immutable caching', async () => {
+  const out = rewriteHtml('<html><head><title>x</title></head><body>ok</body></html>', 'https://example.com/');
+  const match = out.match(/src="(\/__cynthia\/toolbar\.[0-9a-f]{8}\.js)"/);
+  assert.ok(match);
+  const res = await handleRequest(new Request('https://proxy.example' + match[1]), { runtime: 'Test' });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('cache-control'), /immutable/);
+  assert.match(await res.text(), /__proxy_bar__/);
 });
 
 test('parseBingResults decodes Bing redirect links and extracts snippets', () => {
@@ -186,7 +197,13 @@ test('handleRequest serves the home page and routes requests', async () => {
   assert.match(html, /id="b-omnibox"/);
   assert.match(html, /id="b-newtab"/);
   assert.match(html, /class="browser-panes"/);
-  assert.match(html, /px_browser_tabs_v1/);
+  const assetManifest = JSON.parse(readFileSync(new URL('../public/assets/build-manifest.json', import.meta.url), 'utf8'));
+  assert.match(html, new RegExp('/assets/' + assetManifest.assets.shellCss.hashed.replace(/\./g, '\\.')));
+  assert.match(html, new RegExp('/assets/' + assetManifest.assets.shellJs.hashed.replace(/\./g, '\\.')));
+  assert.match(html, new RegExp('/assets/' + assetManifest.assets.shellBrowserJs.hashed.replace(/\./g, '\\.')));
+  assert.ok(html.length < 120000, 'shell HTML should stay small after externalizing CSS/JS');
+  const shellBrowserJs = readFileSync(new URL('../public/assets/' + assetManifest.assets.shellBrowserJs.hashed, import.meta.url), 'utf8');
+  assert.match(shellBrowserJs, /px_browser_tabs_v1/);
   assert.match(html, /id="b-omni-wrap"/);
   assert.match(html, /id="b-suggest"/);
   assert.match(html, /id="b-find"/);
@@ -194,8 +211,8 @@ test('handleRequest serves the home page and routes requests', async () => {
   assert.match(html, /id="b-overview"/);
   assert.match(html, /id="b-sum-drawer"/);
   assert.match(html, /id="b-restore"/);
-  assert.match(html, /px_reading_queue_v1/);
-  assert.match(html, /Keyboard shortcuts/);
+  assert.match(shellBrowserJs, /px_reading_queue_v1/);
+  assert.match(shellBrowserJs, /Keyboard shortcuts/);
   assert.doesNotMatch(html, /class="mobile-dock"/);
 
   const redirect = await handleRequest(new Request('https://proxy.example/search?q=example.com'), { runtime: 'Test' });

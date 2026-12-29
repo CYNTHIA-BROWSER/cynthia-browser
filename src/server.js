@@ -8,9 +8,9 @@ import http from 'node:http';
 import https from 'node:https';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
-import { createGzip } from 'node:zlib';
+import { createGzip, gzipSync, brotliCompressSync, constants as zlibConstants } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -41,6 +41,22 @@ const MIME = {
 };
 
 const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg', '.md', '.txt']);
+const STATIC_CACHE = new Map();
+const STATIC_CACHE_MAX_BYTES = 1024 * 1024;
+const DYNAMIC_COMPRESSIBLE_RE = /^(?:text\/|application\/(?:json|javascript|xml|manifest\+json|x-javascript|rss\+xml)|image\/svg\+xml)/i;
+
+function acceptsEncoding(header, encoding) {
+  const want = encoding.toLowerCase();
+  return String(header || '')
+    .toLowerCase()
+    .split(',')
+    .some((part) => {
+      const pieces = part.trim().split(';');
+      if (pieces[0].trim() !== want) return false;
+      const q = pieces.slice(1).find((p) => p.trim().startsWith('q='));
+      return !q || Number(q.split('=')[1]) > 0;
+    });
+}
 
 const STATIC_FILES = new Set([
   '/manifest.webmanifest',
@@ -65,6 +81,10 @@ async function tryStatic(pathname, method) {
   try {
     const info = await stat(filePath);
     if (!info.isFile()) return null;
+    const cached = STATIC_CACHE.get(pathname);
+    if (cached && cached.filePath === filePath && cached.mtimeMs === info.mtimeMs && cached.size === info.size) {
+      return cached;
+    }
     const ext = path.extname(filePath).toLowerCase();
     const etag = '"' + info.size.toString(16) + '-' + Math.floor(info.mtimeMs).toString(16) + '"';
     const headers = {
@@ -78,7 +98,32 @@ async function tryStatic(pathname, method) {
       'x-cynthia-version': CYNTHIA_VERSION,
     };
     if (pathname === '/sw.js') headers['service-worker-allowed'] = '/';
-    return { filePath, info, ext, headers, isAsset };
+    let raw = null;
+    let gzip = null;
+    let br = null;
+    const compressible = COMPRESSIBLE.has(ext) && info.size > 512;
+    if (info.size <= STATIC_CACHE_MAX_BYTES) {
+      raw = await readFile(filePath);
+      if (compressible) {
+        gzip = gzipSync(raw, { level: 5 });
+        br = brotliCompressSync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 } });
+      }
+    }
+    const entry = {
+      filePath,
+      info,
+      ext,
+      headers,
+      isAsset,
+      mtimeMs: info.mtimeMs,
+      size: info.size,
+      raw,
+      gzip,
+      br,
+      compressible,
+    };
+    if (info.size <= STATIC_CACHE_MAX_BYTES) STATIC_CACHE.set(pathname, entry);
+    return entry;
   } catch {
     return null;
   }
@@ -118,19 +163,28 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const accept = String(req.headers['accept-encoding'] || '');
-      const useGzip = accept.includes('gzip') && COMPRESSIBLE.has(staticHit.ext) && staticHit.info.size > 512;
       const outHeaders = { ...staticHit.headers };
-      if (useGzip) outHeaders['content-encoding'] = 'gzip';
-      outHeaders.vary = 'Accept-Encoding';
+      let body = staticHit.raw;
+      if (staticHit.br && acceptsEncoding(accept, 'br')) {
+        body = staticHit.br;
+        outHeaders['content-encoding'] = 'br';
+      } else if (staticHit.gzip && acceptsEncoding(accept, 'gzip')) {
+        body = staticHit.gzip;
+        outHeaders['content-encoding'] = 'gzip';
+      }
+      if (staticHit.compressible) outHeaders.vary = 'Accept-Encoding';
+      if (body) outHeaders['content-length'] = String(body.length);
       outHeaders['server-timing'] = 'cynthia;dur=' + (Date.now() - started);
       res.writeHead(200, outHeaders);
       if (method === 'HEAD') {
         res.end();
         return;
       }
-      const stream = createReadStream(staticHit.filePath);
-      if (useGzip) await pipeline(stream, createGzip({ level: 6 }), res);
-      else await pipeline(stream, res);
+      if (body) {
+        res.end(body);
+        return;
+      }
+      await pipeline(createReadStream(staticHit.filePath), res);
       return;
     }
 
@@ -173,6 +227,31 @@ const server = http.createServer(async (req, res) => {
 
     if (!response.body || method === 'HEAD') {
       res.end();
+      return;
+    }
+
+    const contentType = String(response.headers.get('content-type') || '');
+    const compressible = DYNAMIC_COMPRESSIBLE_RE.test(contentType);
+    const existingEncoding = response.headers.get('content-encoding') || '';
+    const rawLength = Number(response.headers.get('content-length') || 0);
+    const noTransform = /no-transform/i.test(String(response.headers.get('cache-control') || ''));
+    const compressStatus = response.status !== 204 && response.status !== 206 && response.status !== 304;
+    const chooseGzip =
+      compressible &&
+      !existingEncoding &&
+      !noTransform &&
+      compressStatus &&
+      !response.headers.has('content-range') &&
+      !(rawLength && rawLength < 1024) &&
+      acceptsEncoding(req.headers['accept-encoding'], 'gzip');
+    if (compressible || existingEncoding) {
+      const vary = res.getHeader('vary');
+      res.setHeader('vary', vary ? String(vary) + ', Accept-Encoding' : 'Accept-Encoding');
+    }
+    if (chooseGzip) {
+      res.removeHeader('content-length');
+      res.setHeader('content-encoding', 'gzip');
+      await pipeline(Readable.fromWeb(response.body), createGzip({ level: 4 }), res);
       return;
     }
 

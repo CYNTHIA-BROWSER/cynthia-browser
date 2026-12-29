@@ -23,6 +23,13 @@ export const CYNTHIA_VERSION = '6.0.0';
 const ASSET_VERSION = CYNTHIA_VERSION + '-' + ASSET_REV;
 const ASSET_CSS = '/assets/' + ASSET_FILES.css;
 const ASSET_JS = '/assets/' + ASSET_FILES.js;
+const ASSET_SHELL_CSS_FILE = ASSET_FILES.shellCss || '';
+const ASSET_SHELL_JS_FILE = ASSET_FILES.shellJs || '';
+const ASSET_SHELL_BROWSER_JS_FILE = ASSET_FILES.shellBrowserJs || '';
+const HAS_EXTERNAL_SHELL = !!(ASSET_SHELL_CSS_FILE && ASSET_SHELL_JS_FILE && ASSET_SHELL_BROWSER_JS_FILE);
+const ASSET_SHELL_CSS = HAS_EXTERNAL_SHELL ? '/assets/' + ASSET_SHELL_CSS_FILE : ASSET_CSS;
+const ASSET_SHELL_JS = HAS_EXTERNAL_SHELL ? '/assets/' + ASSET_SHELL_JS_FILE : ASSET_JS;
+const ASSET_SHELL_BROWSER_JS = HAS_EXTERNAL_SHELL ? '/assets/' + ASSET_SHELL_BROWSER_JS_FILE : ASSET_JS;
 
 /* v6 performance layer: bounded in-isolate caches + in-flight request dedupe. */
 const HOME_CACHE_TTL = 30000;
@@ -102,15 +109,28 @@ function htmlResponseMemo(request, html, extraHeaders = {}) {
 async function cachedHtml(request, key, ttlMs, cacheControl, produce) {
   const hit = cacheGet(pageCache, key, ttlMs);
   let html;
-  if (hit !== null && hit !== undefined) {
+  let etag;
+  if (hit && typeof hit === 'object' && typeof hit.html === 'string') {
+    telemetry.cacheHits.page += 1;
+    html = hit.html;
+    etag = hit.etag || etagFor(html);
+  } else if (typeof hit === 'string') {
     telemetry.cacheHits.page += 1;
     html = hit;
+    etag = etagFor(html);
   } else {
     telemetry.cacheMisses.page += 1;
     html = await produce();
-    cachePut(pageCache, key, html, 30);
+    etag = etagFor(html);
+    cachePut(pageCache, key, { html, etag }, 30);
   }
-  return htmlResponseMemo(request, html, { 'cache-control': cacheControl });
+  if (request && maybeNotModified(request, etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: { etag, 'cache-control': cacheControl || 'no-cache' },
+    });
+  }
+  return htmlResponse(html, 200, { 'cache-control': cacheControl, etag });
 }
 
 function recordVital(sample) {
@@ -1179,8 +1199,12 @@ export function rewriteHtml(html, targetUrl, options = {}) {
   }
 
   if (injectChrome) {
-    const toolbarScript = `<script data-proxy="toolbar">${buildToolbarScript({ targetUrl, cookiePrefix, siteKey, textOnly })}</script>`;
-    const closeIdx = out.toLowerCase().lastIndexOf('</body>');
+    const toolbarAsset = getProxyToolbarAsset();
+    const toolbarScript = `<script data-proxy="toolbar" src="${toolbarAsset.path}"></script>`;
+    let closeIdx = -1;
+    const closeRe = /<\/body\s*>/gi;
+    let closeMatch;
+    while ((closeMatch = closeRe.exec(out))) closeIdx = closeMatch.index;
     if (closeIdx !== -1) out = out.slice(0, closeIdx) + toolbarScript + out.slice(closeIdx);
     else out += toolbarScript;
   }
@@ -1785,15 +1809,12 @@ try{if(self.WebSocket){var _WS=self.WebSocket;var PXWS=function(url,protocols){
 `;
 }
 
-function buildToolbarScript(options = {}) {
-  const target = options.targetUrl || '';
-  const siteKey = options.siteKey || '';
-  const cookiePrefix = options.cookiePrefix || '';
+function buildToolbarScript() {
   return `(function(){
 function init(){
   if(window.top!==window.self)return;
   if(document.getElementById("__proxy_bar__"))return;
-  var T=window.__PROXY_TARGET__||${jsString(target)}, CP=${jsString(cookiePrefix)}, ST=window.__PROXY_SITE__||${jsString(siteKey)}, O=location.origin;
+  var T=window.__PROXY_TARGET__||"", CP=window.__PROXY_CP__||"", ST=window.__PROXY_SITE__||"", O=location.origin;
   var host="";try{host=new URL(T).hostname.replace(/^www[.]/,"");}catch(e){}
   var enc=encodeURIComponent(T);
   var wrap=document.createElement("div");wrap.id="__proxy_bar__";
@@ -2037,6 +2058,17 @@ function init(){
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
 })();`;
+}
+
+let proxyToolbarAssetCache = null;
+
+function getProxyToolbarAsset() {
+  if (!proxyToolbarAssetCache) {
+    const js = buildToolbarScript();
+    const rev = fnv1a(js).toString(16).padStart(8, '0');
+    proxyToolbarAssetCache = { js, rev, path: '/__cynthia/toolbar.' + rev + '.js' };
+  }
+  return proxyToolbarAssetCache;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2976,7 +3008,7 @@ const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><d
 
 const SEARCH_ICON = `<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>`;
 
-const BASE_CSS = `
+export const BASE_CSS = `
 *,*::before,*::after{box-sizing:border-box}
 html{scrollbar-width:none;-ms-overflow-style:none}
 *{scrollbar-width:none}
@@ -3445,7 +3477,7 @@ details.tool-details[open] summary{margin-bottom:8px;color:var(--text)}
 `;
 
 /** Runs in <head> before paint so saved theme/accent applies without a flash. */
-const PREMIUM_CSS = `/* ============================================================
+export const PREMIUM_CSS = `/* ============================================================
    Cynthia Browser Liquid Glass UI — premium design system (v3)
    Appended after BASE_CSS so it overrides the original styling.
    ============================================================ */
@@ -6045,7 +6077,7 @@ try{if(sessionStorage.getItem('px_vt_nav')==='1'){r.classList.add('vt-nav');sess
 
 const CLIENT_ENGINES = Object.fromEntries(Object.values(ENGINES).map((e) => [e.id, { label: e.label }]));
 
-const APP_JS = `(function(){
+export const APP_JS = `(function(){
 'use strict';
 var root=document.documentElement;
 var ACCENTS={
@@ -6474,9 +6506,9 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 })();
 `;
 
-const IP_CHIP_JS = `(function(){var chip=document.getElementById('ip-chip'),el=document.getElementById('ip-val');if(!el||!chip)return;function show(ip){if(!ip)return;el.textContent='egress '+ip;chip.hidden=false;}var k='px_egress_v2',c=null;try{c=JSON.parse(sessionStorage.getItem(k)||'null');}catch(e){}if(c&&c.ip&&Date.now()-c.at<600000){show(c.ip);return;}fetch('/api/egress').then(function(r){return r.json();}).then(function(d){if(d&&d.ip){show(d.ip);try{sessionStorage.setItem(k,JSON.stringify({ip:d.ip,at:Date.now()}));}catch(e){}}}).catch(function(){});})();`;
+export const IP_CHIP_JS = `(function(){var chip=document.getElementById('ip-chip'),el=document.getElementById('ip-val');if(!el||!chip)return;function show(ip){if(!ip)return;el.textContent='egress '+ip;chip.hidden=false;}var k='px_egress_v2',c=null;try{c=JSON.parse(sessionStorage.getItem(k)||'null');}catch(e){}if(c&&c.ip&&Date.now()-c.at<600000){show(c.ip);return;}fetch('/api/egress').then(function(r){return r.json();}).then(function(d){if(d&&d.ip){show(d.ip);try{sessionStorage.setItem(k,JSON.stringify({ip:d.ip,at:Date.now()}));}catch(e){}}}).catch(function(){});})();`;
 
-const HOME_JS = `(function(){
+export const HOME_JS = `(function(){
 var form=document.getElementById('home-search');if(!form)return;var input=form.querySelector('input[name=q]');if(!input)return;
 form.addEventListener('submit',function(){var v=input.value.trim();if(!v)return;try{if(!(window.PX&&window.PX.isIncognito&&window.PX.isIncognito()))window.PX.addHistory(v,window.PX.looksLikeUrl(v)?'url':'search');}catch(e){}});
 var rec=document.getElementById('recent');
@@ -6485,7 +6517,7 @@ document.querySelectorAll('.hint[data-q]').forEach(function(b){b.addEventListene
 render();
 })();`;
 
-const BROWSER_JS = `(function(){
+export const BROWSER_JS = `(function(){
 'use strict';
 var root=document.getElementById('browser');if(!root)return;
 (function(){
@@ -15169,7 +15201,7 @@ var inc=document.getElementById('incog-toggle');function paint(){var on=false;tr
 })();`;
 
 
-const PREMIUM_JS = `(function(){
+export const PREMIUM_JS = `(function(){
 'use strict';
 function $(s,c){return (c||document).querySelector(s);}
 function $$(s,c){return Array.prototype.slice.call((c||document).querySelectorAll(s));}
@@ -15750,6 +15782,7 @@ function renderShell({
   bodyClass = '',
   content,
   script = '',
+  scriptSrc = '',
   ogImage = '',
   ogUrl = '',
   ogType = 'website',
@@ -15776,7 +15809,8 @@ function renderShell({
 ${ogUrl ? `<meta property="og:url" content="${escapeAttr(ogUrl)}">` : ''}
 ${ogImage ? `<meta property="og:image" content="${escapeAttr(ogImage)}"><meta name="twitter:card" content="summary_large_image">` : '<meta name="twitter:card" content="summary">'}
 <script>${THEME_BOOT_JS}</script>
-<style>${BASE_CSS}${PREMIUM_CSS}</style>
+${HAS_EXTERNAL_SHELL ? `<link rel="stylesheet" href="${ASSET_SHELL_CSS}?v=${ASSET_VERSION}">
+<link rel="preload" as="script" href="${ASSET_SHELL_JS}?v=${ASSET_VERSION}">${scriptSrc ? `<link rel="preload" as="script" href="${escapeAttr(scriptSrc)}">` : ''}` : `<style>${BASE_CSS}${PREMIUM_CSS}</style>`}
 <link rel="preload" as="style" href="${ASSET_CSS}?v=${ASSET_VERSION}">
 <link rel="preload" as="script" href="${ASSET_JS}?v=${ASSET_VERSION}">
 <link rel="stylesheet" href="${ASSET_CSS}?v=${ASSET_VERSION}">
@@ -15786,7 +15820,8 @@ ${ogImage ? `<meta property="og:image" content="${escapeAttr(ogImage)}"><meta na
 <div class="offline-ribbon" id="px-offline-ribbon" role="status" hidden><span class="orb"></span><span>Offline — showing saved items</span></div>
 ${content}
 ${dock ? MOBILE_DOCK_HTML : ''}
-<script>${APP_JS}${IP_CHIP_JS}${PREMIUM_JS}${script}</script>
+${HAS_EXTERNAL_SHELL ? `<script src="${ASSET_SHELL_JS}?v=${ASSET_VERSION}"></script>${scriptSrc ? `<script src="${escapeAttr(scriptSrc)}"></script>` : ''}` : `<script>${APP_JS}${IP_CHIP_JS}${PREMIUM_JS}</script>`}
+${script ? `<script>${script}</script>` : ''}
 <script src="${ASSET_JS}?v=${ASSET_VERSION}" defer></script>
 </body>
 </html>`;
@@ -16021,7 +16056,8 @@ function renderHome({ runtime }) {
     runtime,
     bodyClass: 'browser-body',
     content,
-    script: `${HOME_JS}${BROWSER_JS}`,
+    script: '',
+    scriptSrc: HAS_EXTERNAL_SHELL ? `${ASSET_SHELL_BROWSER_JS}?v=${ASSET_VERSION}` : '',
     dock: false,
   });
 }
@@ -18710,6 +18746,24 @@ export async function handleRequest(request, options = {}) {
       } catch {
         /* fall through to normal routing */
       }
+    }
+
+    if (path.startsWith('/__cynthia/')) {
+      const toolbarAsset = getProxyToolbarAsset();
+      if (path === toolbarAsset.path) {
+        return new Response(method === 'HEAD' ? null : toolbarAsset.js, {
+          status: 200,
+          headers: {
+            'content-type': 'application/javascript; charset=utf-8',
+            'cache-control': 'public, max-age=31536000, immutable',
+            'x-content-type-options': 'nosniff',
+          },
+        });
+      }
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+      });
     }
 
     const gateKey = getAccessKey(env);

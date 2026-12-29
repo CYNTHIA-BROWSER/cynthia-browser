@@ -85,6 +85,7 @@ export function __resetStores() {
   memoryShares.clear();
   memoryShareOrder.length = 0;
   rateBuckets.clear();
+  ipFpCache.clear();
 }
 
 /* ------------------------------- rate limits ------------------------------ */
@@ -143,12 +144,23 @@ export function clientIp(request) {
   return 'anonymous';
 }
 
+const ipFpCache = new Map(); // ip -> { fp, at }
+const IP_FP_TTL_MS = 5 * 60 * 1000;
+const encoder = new TextEncoder();
+
 /** Short, non-reversible fingerprint for rate-limit keys. */
 export async function ipFingerprint(ip) {
+  const key = String(ip || '');
+  const now = Date.now();
+  const hit = ipFpCache.get(key);
+  if (hit && now - hit.at < IP_FP_TTL_MS) return hit.fp;
   try {
-    const data = new TextEncoder().encode('proxy-rl:' + ip);
+    const data = encoder.encode('proxy-rl:' + key);
     const digest = await crypto.subtle.digest('SHA-256', data);
-    return Array.from(new Uint8Array(digest).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+    const fp = Array.from(new Uint8Array(digest).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+    if (ipFpCache.size >= 4096) ipFpCache.delete(ipFpCache.keys().next().value);
+    ipFpCache.set(key, { fp, at: now });
+    return fp;
   } catch {
     return 'anon';
   }
