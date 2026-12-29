@@ -10749,6 +10749,21 @@ function cMountStars(cv,doc,win,standalone){
       ctx.beginPath();ctx.arc(ptr.x,ptr.y,2,0,6.283);ctx.fillStyle='rgba(255,255,255,0.96)';ctx.fill();
     }
     if(clipTop>0)ctx.restore();
+    // softly fade the top edge of the star field into the chrome instead of cutting it off
+    (function(){
+      var fadeTop=clipTop>0?clipTop:0;
+      var fadeH=Math.max(64,Math.min(112,H*0.15));
+      var fadeG=ctx.createLinearGradient(0,fadeTop,0,fadeTop+fadeH);
+      fadeG.addColorStop(0,'rgba(0,0,0,1)');
+      fadeG.addColorStop(0.35,'rgba(0,0,0,0.6)');
+      fadeG.addColorStop(0.7,'rgba(0,0,0,0.2)');
+      fadeG.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.save();
+      ctx.globalCompositeOperation='destination-out';
+      ctx.fillStyle=fadeG;
+      ctx.fillRect(0,fadeTop,W,fadeH);
+      ctx.restore();
+    })();
     if(!reduce)raf=nextRAF(draw);
   }
   resize();
