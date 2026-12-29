@@ -516,61 +516,6 @@ if (shelf && !shelf.hidden) renderDownloads();
 toast((type === 'pdf' ? 'PDF' : type === 'share' ? 'Share card' : 'Screenshot') + ' added to Downloads', { duration: 1800 });
 }
 window.PX.downloads = { list: getDownloads, open: openDownloads, clear: function () { saveDownloads([]); renderDownloads(); } };
-if (menuPop) {
-var augmentMenu = function () {
-if (menuPop.hidden || menuPop.querySelector('[data-v6-aug]')) return;
-var dlCount = getDownloads().length;
-var vertOn = browser.classList.contains('vertical-tabs');
-var perfOn = root.getAttribute('data-perf') === 'low';
-var sec = doc.createElement('div');
-sec.className = 'bmenu-section';
-sec.setAttribute('data-v6-aug', '1');
-function row(act, icon, label, sub, on) {
-return '<button type="button" class="bmi' + (on ? ' on' : '') + '" role="menuitem" data-act="' + act + '" data-v6-act="1"><span class="bmi-ic" aria-hidden="true">' + icon + '</span><span class="bmi-tx"><strong>' + esc(label) + '</strong>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></button>';
-}
-sec.innerHTML = '<div class="bmenu-label">Workspace</div>' +
-row('downloads', '⤓', 'Downloads shelf', dlCount ? dlCount + ' saved item' + (dlCount === 1 ? '' : 's') : 'Screenshots, PDFs & share cards', !!dlCount) +
-row('customize-start', '✎', 'Customize start page', 'Background, tiles, clock, density', false) +
-row('v6-vertical', '▥', vertOn ? 'Disable vertical tabs' : 'Vertical tab sidebar', 'Dock tabs down the left side', vertOn) +
-row('v6-perf', '⚡', perfOn ? 'Performance mode: on' : 'Performance mode: off', 'Reduce blur, shadows & animation', perfOn);
-menuPop.appendChild(sec);
-};
-try { new MutationObserver(augmentMenu).observe(menuPop, { childList: true }); } catch (e) {}
-menuPop.addEventListener('click', function (e) {
-var b = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
-if (!b) return;
-var act = b.getAttribute('data-act');
-function closePop() { menuPop.hidden = true; var mb = $('#b-menu'); if (mb) mb.setAttribute('aria-expanded', 'false'); }
-if (act === 'downloads') { e.preventDefault(); e.stopPropagation(); closePop(); openDownloads(); return; }
-if (act === 'customize-start') { e.preventDefault(); e.stopPropagation(); closePop(); openStartModal(); return; }
-if (act === 'v6-vertical') {
-e.preventDefault(); e.stopPropagation(); closePop();
-var next = storeGet('px_vertical', '0') === '1' ? '0' : '1';
-storeSet('px_vertical', next);
-applyVertical();
-toast(next === '1' ? 'Vertical tabs on' : 'Vertical tabs off', { duration: 1600 });
-return;
-}
-if (act === 'v6-perf') {
-e.preventDefault(); e.stopPropagation(); closePop();
-var on = root.getAttribute('data-perf') === 'low';
-storeSet('px_perf', on ? '0' : '1');
-applyPerf();
-toast(on ? 'Performance mode off' : 'Performance mode on — effects reduced', { duration: 1800 });
-return;
-}
-if (act === 'screenshot' || act === 'pdf' || act === 'share') {
-var input = $('#b-url');
-var target = input ? trim(input.value) : '';
-if (!target || target.indexOf('cynthia://') === 0 || target.charAt(0) !== 'h' && target.indexOf('/') !== 0) return;
-var titleEl = $('.btab.active .btab-title');
-var title = titleEl ? trim(titleEl.textContent) : '';
-if (act === 'screenshot') addDownload('screenshot', title || target, target, '/api/shot?url=' + encodeURIComponent(target));
-else if (act === 'pdf') addDownload('pdf', title || target, target, '/api/pdf?url=' + encodeURIComponent(target) + '&inline=1');
-else if (act === 'share') addDownload('share', title || target, target, '/s/new?url=' + encodeURIComponent(target) + '&title=' + encodeURIComponent(title || target));
-}
-}, true);
-}
 var banner = null, bannerTimer = 0, bannerDismissed = {}, bannerKey = '';
 function ensureBanner() {
 if (typeof banner === 'undefined') banner = null;

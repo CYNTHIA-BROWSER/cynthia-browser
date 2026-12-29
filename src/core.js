@@ -4332,6 +4332,8 @@ html[data-theme="light"][data-contrast="more"]{--b-pop:rgba(255,255,255,.985)}
 .bmi-tx strong{font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bmi-tx small{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bmi kbd{flex:none;font-family:inherit;font-size:8.5px;font-weight:700;letter-spacing:.03em;color:var(--faint);border:1px solid var(--hair);border-radius:5px;padding:2px 5px;background:var(--glass-2);white-space:nowrap}
+.bmi-tog{flex:none;display:grid;place-items:center;pointer-events:none}
+.bmi-tog .b-m-toggle{display:block}
 .bmenu-zoom{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px 6px}
 .bmenu-zoom-lbl{font-size:11.5px;font-weight:600;color:var(--text)}
 .bmenu-zoom-ctl{display:flex;align-items:center;gap:2px;padding:2px;border-radius:999px;border:1px solid var(--hair);background:var(--glass-2)}
@@ -6724,9 +6726,11 @@ function ctxOpen(){return !!(ctxPop&&!ctxPop.hidden);}
 function closeCtx(){if(ctxPop)ctxPop.hidden=true;}
 function menuRow(act,icon,label,opts){
   opts=opts||{};
-  return '<button type="button" class="bmi'+(opts.on?' on':'')+'" role="menuitem" data-act="'+act+'"'+(opts.disabled?' disabled':'')+'>'+
+  return '<button type="button" class="bmi'+(opts.on?' on':'')+'" role="menuitem'+(opts.toggle?'checkbox':'')+'"'+(opts.toggle?' aria-checked="'+(opts.on?'true':'false')+'"':'')+' data-act="'+act+'"'+(opts.disabled?' disabled':'')+'>'+
     '<span class="bmi-ic" aria-hidden="true">'+icon+'</span><span class="bmi-tx"><strong>'+esc(label)+'</strong>'+(opts.sub?'<small>'+esc(opts.sub)+'</small>':'')+'</span>'+
-    (opts.kbd?'<kbd>'+esc(opts.kbd)+'</kbd>':'')+'</button>';
+    (opts.kbd?'<kbd>'+esc(opts.kbd)+'</kbd>':'')+
+    (opts.toggle?'<span class="bmi-tog"><span class="b-m-toggle'+(opts.on?' on':'')+'" aria-hidden="true"></span></span>':'')+
+    '</button>';
 }
 function positionMenuNear(el,anchor){
   if(!el||!anchor)return;
@@ -6746,93 +6750,29 @@ function openMenu(){
   var zoom=Math.round((tab&&has?clampZoom(tab.zoom):1)*100);
   var starred=false;try{starred=!!(target&&!isInc&&PX.isStarred&&PX.isStarred(target));}catch(e){}
   var reading=path.indexOf('/read/')===0;
-  var queued=!!(target&&!isInc&&queueHas(target));
-  menuSelection='';
-  if(target){try{var ad=activeDoc();var sl=ad&&ad.getSelection?ad.getSelection():null;if(sl)menuSelection=trim(String(sl.toString())).slice(0,1800);}catch(e){}}
-  if(!menuSelection&&tab&&tab.selection)menuSelection=tab.selection;
-  var route='Start page';
-  if(path){if(path.indexOf('/p/')===0||splitClean(path))route='Proxied';else if(path.indexOf('/read/')===0)route='Reader mode';else if(path.indexOf('/text/')===0)route='Text-only';else route='Cynthia page';}
-  var dest=target?hostOf(target):(has?hostOf(path):'—');
+  var host=siteKeyForTab(tab);
+  var rules=host?getSiteRules(host):defaultSiteRules();
+  var blocking=!host||rules.trackers!==false;
   var html='';
-  html+='<div class="bmenu-section"><div class="bmenu-label">This tab</div>';
+  if(host){
+    html+='<div class="bmenu-section">';
+    html+=menuRow('blocker','⊘','Block ads & trackers',{on:blocking,toggle:true,sub:blocking?'On for '+host:'Off for '+host});
+    html+='</div>';
+  }
+  html+='<div class="bmenu-section">';
   html+=menuRow('find','⌕','Find in page',{kbd:'Ctrl F',disabled:!has});
   html+='<div class="bmenu-zoom"><span class="bmenu-zoom-lbl">Zoom</span><div class="bmenu-zoom-ctl"><button type="button" class="bz-btn" data-act="zoom-out"'+(has?'':' disabled')+' aria-label="Zoom out">−</button><button type="button" class="bz-val" id="b-menu-zoom" data-act="zoom-reset"'+(has?'':' disabled')+'>'+zoom+'%</button><button type="button" class="bz-btn" data-act="zoom-in"'+(has?'':' disabled')+' aria-label="Zoom in">+</button></div></div>';
-  html+=menuRow('focus',focusMode?'▢':'⛶',focusMode?'Exit focus mode':'Focus mode',{kbd:'Ctrl ⇧ F',on:focusMode});
-  html+=menuRow('duplicate','⧉','Duplicate tab',{sub:'Open a copy beside this tab'});
-  html+=menuRow('pin',tab&&tab.pinned?'📌':'📍',tab&&tab.pinned?'Unpin tab':'Pin tab',{sub:tab&&tab.pinned?'Return to normal width':'Keep it compact in the tab strip'});
   html+='</div>';
-  html+='<div class="bmenu-section"><div class="bmenu-label">Page actions</div>';
+  html+='<div class="bmenu-section">';
   html+=menuRow('bookmark',starred?'★':'☆',starred?'Remove bookmark':'Bookmark this page',{on:starred,disabled:!target||isInc,sub:isInc?'Off in private tabs':(!target?'Open a web page first':'')});
-  html+=menuRow('reader','▤',reading?'Open proxied page':'Open in Reader mode',{on:reading,disabled:!target});
-  html+=menuRow('text','≡','Text-only view',{disabled:!target});
-  html+=menuRow('screenshot','▣','Screenshot editor',{disabled:!target});
-  html+=menuRow('translate','文','Translate page',{disabled:!target});
-  html+=menuRow('pip','▣','Float video (PiP)',{disabled:!target});
-  html+=menuRow('save-offline','⤓','Save page offline',{disabled:!target||isInc});
-  html+=menuRow('pdf','⤓','Save as PDF',{disabled:!target});
-  html+=menuRow('share','⇄','Share + QR card',{disabled:!target});
-  html+=menuRow('copy','⧉','Copy link',{disabled:!has});
+  html+=menuRow('reader','▤',reading?'Open proxied page':'Reader mode',{on:reading,disabled:!target});
+  html+=menuRow('share','⇄','Share page',{disabled:!target});
   html+=menuRow('direct','↗','Open direct',{sub:'Not proxied — reveals your IP',disabled:!target});
-  html+=menuRow('queue',queued?'✓':'☰',queued?'Remove from reading queue':'Add to reading queue',{on:queued,disabled:!target||isInc,sub:isInc?'Off in private tabs':'Save this page for later'});
-  html+=menuRow('ai','✧','Ask Cynthia AI about this page',{sub:'Summarize or ask a question',disabled:!target});
-  html+=menuRow('ai-selection','✎','Ask AI about selection',{sub:menuSelection?'“'+trim(menuSelection.slice(0,44))+(menuSelection.length>44?'…':'')+'”':'Select text on the page first',disabled:!target||!menuSelection});
   html+='</div>';
-  html+='<div class="bmenu-section"><div class="bmenu-label">Connection</div><div class="bmenu-info">'+
-    '<div><span>Route</span><strong>'+esc(route)+'</strong></div>'+
-    '<div><span>Destination</span><strong>'+esc(dest)+'</strong></div>'+
-    '<div><span>Your IP</span><strong>'+(target?'Hidden from site':'—')+'</strong></div>'+
-    '</div></div>';
-  html+='<div class="bmenu-section"><div class="bmenu-label">Tabs</div>';
+  html+='<div class="bmenu-section">';
   html+=menuRow('new-private','◐','New private tab',{kbd:'Ctrl ⇧ N'});
-  html+=menuRow('reopen','↺','Reopen closed tab',{kbd:'Ctrl ⇧ T',disabled:!closed.length});
-  html+=menuRow('split','◫',splitId?'Close split view':'Split view with next tab',{on:!!splitId,sub:splitId?'Two tabs side by side':'View two tabs at once'});
-  html+=menuRow('overview','▦','Tab overview',{kbd:'Ctrl ⇧ A'});
-  if(closed.length){
-    html+='<div class="bmenu-closed">';
-    for(var i=0;i<Math.min(closed.length,4);i++){
-      var c=closed[i];
-      html+='<button type="button" class="bmi bmi-closed" role="menuitem" data-act="reopen-idx" data-idx="'+i+'"><span class="bmi-ic" aria-hidden="true">↺</span><span class="bmi-tx"><strong>'+esc(c.title||hostOf(c.url)||c.url)+'</strong><small>'+esc(hostOf(c.url)||c.url)+'</small></span></button>';
-    }
-    html+='</div>';
-  }
-  html+='</div>';
-  if(queue.length){
-    html+='<div class="bmenu-section"><div class="bmenu-label">Reading queue · '+queue.length+'</div><div class="bmenu-closed">';
-    for(var qi=0;qi<Math.min(queue.length,4);qi++){
-      var qitem=queue[qi];
-      html+='<button type="button" class="bmi bmi-closed" role="menuitem" data-act="open-queue" data-idx="'+qi+'"><span class="bmi-ic" aria-hidden="true">☰</span><span class="bmi-tx"><strong>'+esc(qitem.title||hostOf(qitem.url)||qitem.url)+'</strong><small>'+esc(hostOf(qitem.url)||qitem.url)+'</small></span><span class="bmi-x" role="button" aria-label="Remove from reading queue" data-act="queue-rm" data-idx="'+qi+'">×</span></button>';
-    }
-    html+='</div></div>';
-  }
-  html+='<div class="bmenu-section"><div class="bmenu-label">Workspaces &amp; sessions</div>';
-  html+=menuRow('save-session','＋','Save workspace',{sub:'Keep this window’s tabs for later'});
-  if(sessions.length){
-    html+='<div class="bmenu-closed">';
-    for(var si=0;si<Math.min(sessions.length,4);si++){
-      var se=sessions[si];
-      var seHost=se.tabs&&se.tabs[0]?hostOf(se.tabs[0].url):'';
-      html+='<button type="button" class="bmi bmi-closed" role="menuitem" data-act="restore-session" data-idx="'+si+'"><span class="bmi-ic" aria-hidden="true">▤</span><span class="bmi-tx"><strong>'+esc(se.name||'Session')+'</strong><small>'+esc((se.tabs?se.tabs.length:0)+' tab'+((se.tabs&&se.tabs.length===1)?'':'s')+(seHost?' · '+seHost:''))+'</small></span><span class="bmi-x" role="button" aria-label="Delete saved session" data-act="session-rm" data-idx="'+si+'">×</span></button>';
-    }
-    html+='</div>';
-  }
-  html+='</div>';
-  html+='<div class="bmenu-section"><div class="bmenu-label">Power tools</div>';
-  html+=menuRow('tools','⚙','All browser tools',{sub:'Every power feature in one hub'});
-  html+=menuRow('history','◷','History & timeline',{kbd:'Ctrl H'});
-  html+=menuRow('bookmarks','★','Bookmarks & folders',{kbd:'Ctrl ⇧ O'});
-  html+=menuRow('reading','☰','Reading list & offline');
-  html+=menuRow('rules','⚙','Site rules',{sub:dest&&dest!=='—'?dest:'Per-site JS, images, trackers'});
-  html+=menuRow('privacy','🛡','Privacy dashboard',{sub:'Blocked trackers on this page',disabled:!target});
-  html+=menuRow('routes','⇄','Proxy routes',{sub:'3D Earth · Render regions · Worker · Pages'});
-  html+=menuRow('game','🎮','Game mode',{kbd:'Ctrl ⇧ G',sub:'Fullscreen, touch & gamepad'});
-  html+=menuRow('userscripts','JS','Userscripts & snippets');
-  html+=menuRow('performance','⚡','Performance & hibernation');
-  html+=menuRow('theme','🎨','Theme editor');
-  html+=menuRow('dashboard','⊞','Customize dashboard');
-  html+='</div>';
-  html+=typeof v7MenuSections==='function'?v7MenuSections(tab,target,has,isInc):'';
-  html+='<div class="bmenu-section"><div class="bmenu-label">Help</div>';
-  html+=menuRow('shortcuts','⌨','Keyboard shortcuts',{kbd:'?'});
+  html+=menuRow('history','◷','History',{kbd:'Ctrl H'});
+  html+=menuRow('theme','⚙','Settings');
   html+='</div>';
   menuPop.innerHTML=html;menuPop.hidden=false;
   if(menuBtn)menuBtn.setAttribute('aria-expanded','true');
@@ -6935,6 +6875,7 @@ function menuAction(act,idx,btn){
   else if(act==='focus')toggleFocus();
   else if(act==='duplicate')duplicateTab(tab);
   else if(act==='pin')togglePin(tab);
+  else if(act==='blocker'){var bhost=siteKeyForTab(tab);if(!bhost)return;var brules=getSiteRules(bhost);brules.trackers=brules.trackers===false;saveSiteRules(bhost,brules);if(PX.toast)PX.toast(brules.trackers?'Ad & tracker blocker on for '+bhost:'Ad & tracker blocker off for '+bhost,{duration:2200});reloadActiveTab();}
   else if(act==='bookmark'){if(!tab||!target)return;if(tab.incognito){if(PX.toast)PX.toast('Bookmarks are off in private tabs');return;}try{if(PX.toggleStar)PX.toggleStar(target,tabTitle(tab));}catch(e){}renderBookmarksBar();paintChrome(true);}
   else if(act==='reader'){if(!tab||!target)return;if(tab.url.indexOf('/read/')===0)navigateActive('/p/'+target);else navigateActive('/read/'+target);}
   else if(act==='text'){if(target)navigateActive('/text/'+target);}

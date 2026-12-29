@@ -6,7 +6,7 @@
  *  - NEVER caches or intercepts proxied pages (/p/, /text/, /read/), APIs,
  *    downloads, screenshots, AI or search responses.
  */
-const SHELL_CACHE = 'proxy-shell-v14';
+const SHELL_CACHE = 'proxy-shell-v15';
 const OFFLINE_CACHE = 'proxy-offline-v5';
 const SHELL_URLS = [
   '/library',
