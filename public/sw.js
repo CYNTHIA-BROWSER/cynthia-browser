@@ -4,9 +4,9 @@
  *  - stale-while-revalidate for the Library shell, manifest and icons
  *  - network-first for navigation to "/" with an offline fallback
  *  - NEVER caches or intercepts proxied pages (/p/, /text/, /read/), APIs,
- *    downloads, screenshots, AI or search responses.
+ *    downloads, screenshots, summaries or search responses.
  */
-const SHELL_CACHE = 'proxy-shell-v15';
+const SHELL_CACHE = 'proxy-shell-v16';
 const OFFLINE_CACHE = 'proxy-offline-v5';
 const SHELL_URLS = [
   '/library',

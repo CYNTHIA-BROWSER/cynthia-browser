@@ -194,21 +194,6 @@
     });
   })();
 
-  /* ------------------------------ AI browser integration ---------------- */
-  if (window.PX && typeof window.PX.aiRequest === 'function') {
-    var origAi = window.PX.aiRequest;
-    window.PX.aiRequest = function (payload, container, opts) {
-      container.__cynthiaAbort = null;
-      var p = origAi.apply(this, arguments);
-      if (p && typeof p.then === 'function') {
-        return p.then(function (d) {
-          if (d && (d.mode === 'extractive' || (d.mode && d.mode !== 'ai'))) showBanner('ai-fallback', 'ai', 'Extractive fallback active — Workers AI unavailable, showing a local summary.', '');
-          return d;
-        });
-      }
-      return p;
-    };
-  }
 
   /* ------------------------------ browser shell enhancements ------------ */
   var browser = $('#browser');

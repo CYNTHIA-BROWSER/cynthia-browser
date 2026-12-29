@@ -631,7 +631,7 @@ export async function searchVideos(query, page = 1) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Article extraction (reader mode, peek, AI, PDF)                            */
+/* Article extraction (reader mode, peek, summary, PDF)                       */
 /* -------------------------------------------------------------------------- */
 
 function metaContent(html, key, value) {

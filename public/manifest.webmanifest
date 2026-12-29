@@ -1,7 +1,7 @@
 {
   "name": "Cynthia Browser — multi-tab browser & web proxy",
   "short_name": "Cynthia Browser",
-  "description": "A multi-tab browser shell and web proxy: browse sites through the cloud from another IP, read offline, summarize with AI.",
+  "description": "A multi-tab browser shell and web proxy: browse sites through the cloud from another IP, read offline, and get local page summaries.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

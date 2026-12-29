@@ -6,5 +6,3 @@ compatibility_date = "2026-08-01"
 binding = "PROXY_KV"
 id = "1cffdc6c383e4e56b3763377b7376f1a"
 
-[ai]
-binding = "AI"

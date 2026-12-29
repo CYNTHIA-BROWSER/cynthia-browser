@@ -1,5 +1,5 @@
 {
-  "builtAt": "2026-12-29T03:19:10.866Z",
+  "builtAt": "2026-12-29T04:07:57.392Z",
   "assets": {
     "css": {
       "source": "cynthia-v6.css",
@@ -15,13 +15,13 @@
     "js": {
       "source": "cynthia-v6.js",
       "minified": "cynthia-v6.min.js",
-      "hashed": "cynthia-v6.41c3481ee7.js",
-      "sha256": "fdf6f6a6122115e4ea6739ca0cc40bd595a241c3fcf58a0f2fb812031c953a2a",
-      "minifiedSha256": "41c3481ee7965e7f68fb53cd6e5079dc3f6203df0160ac59a105d1ea3247e087",
-      "bytes": 30645,
+      "hashed": "cynthia-v6.60254eb22e.js",
+      "sha256": "4be1da39e530352f08803fe62ad8fee6ac8c76495cc1bf0ee95438b43ee897d7",
+      "minifiedSha256": "60254eb22ea1faaeb3a0dd1de18e06afd643dd3067d99d4b5fa03d4bbe48dd40",
+      "bytes": 30129,
       "budget": 40960,
       "withinBudget": true,
-      "cspHash": "'sha256-QcNIHueWXn9o+1PNblB53D9iA98BYKxZoQXR6jJH4Ic='"
+      "cspHash": "'sha256-YCVOsi6h+q6zoN0d4Y4Gr9ZD3TBn2Z1LX6A9S75I3UA='"
     }
   },
   "budgets": {
@@ -29,5 +29,5 @@
     "js": true
   },
   "version": "6.0.0",
-  "revision": "255ab934"
+  "revision": "eec63e5a"
 }

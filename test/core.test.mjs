@@ -192,7 +192,7 @@ test('handleRequest serves the home page and routes requests', async () => {
   assert.match(html, /id="b-find"/);
   assert.match(html, /id="b-menu"/);
   assert.match(html, /id="b-overview"/);
-  assert.match(html, /id="b-ai-drawer"/);
+  assert.match(html, /id="b-sum-drawer"/);
   assert.match(html, /id="b-restore"/);
   assert.match(html, /px_reading_queue_v1/);
   assert.match(html, /Keyboard shortcuts/);
@@ -520,7 +520,7 @@ test('Bing vertical parsers extract images, news and videos', () => {
   assert.equal(videos[0].kind, 'video');
 });
 
-test('peek, article extraction, reader page and AI endpoints work with mocked content', async () => {
+test('peek, article extraction, reader page and summary endpoints work with mocked content', async () => {
   const originalFetch = globalThis.fetch;
   const articleHtml = `<!doctype html><html><head>
     <title>Test Article — Example News</title>
@@ -531,7 +531,6 @@ test('peek, article extraction, reader page and AI endpoints work with mocked co
     <p>First paragraph has enough words to count as real article content for the reader.</p>
     <p>Second paragraph explains the example domain and why documentation matters to everyone.</p>
   </article></body></html>`;
-  const aiCalls = [];
   globalThis.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target === 'https://news.example/story') {
@@ -575,7 +574,7 @@ test('peek, article extraction, reader page and AI endpoints work with mocked co
     assert.match(readerHtml, /__PX_READER__/);
 
     const extractiveRes = await handleRequest(
-      new Request('https://proxy.example/api/ai', {
+      new Request('https://proxy.example/api/summarize', {
         method: 'POST',
         headers: testHeaders(42, { 'content-type': 'application/json' }),
         body: JSON.stringify({
@@ -590,59 +589,39 @@ test('peek, article extraction, reader page and AI endpoints work with mocked co
     assert.equal(extractive.ok, true);
     assert.equal(extractive.mode, 'extractive');
     assert.match(extractive.summary, /Example Domain/);
-    assert.match(extractive.note, /not available/i);
 
-    const envAi = {
-      AI: {
-        async run(model, input) {
-          aiCalls.push({ model, input });
-          const system = input && input.messages && input.messages[0] ? input.messages[0].content : '';
-          if (/Summarize/i.test(system)) {
-            return {
-              response:
-                'The page is for documentation examples [1].\n\n- It is not a real service [1].\n- Avoid using it for testing [1].',
-            };
-          }
-          return { response: 'It is for documentation examples [1].' };
-        },
-      },
-    };
-    const aiRes = await handleRequest(
-      new Request('https://proxy.example/api/ai', {
+    const summarizeRes = await handleRequest(
+      new Request('https://proxy.example/api/summarize', {
         method: 'POST',
         headers: testHeaders(43, { 'content-type': 'application/json' }),
         body: JSON.stringify({ action: 'summarize', url: 'https://news.example/story' }),
       }),
-      { runtime: 'Test', env: envAi }
+      { runtime: 'Test' }
     );
-    assert.equal(aiRes.status, 200);
-    const ai = await aiRes.json();
-    assert.equal(ai.ok, true);
-    assert.equal(ai.mode, 'ai');
-    assert.equal(ai.model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
-    assert.equal(ai.bullets.length, 2);
-    assert.equal(ai.citations[0].id, 1);
-    assert.match(ai.summary, /documentation examples/);
-    assert.equal(aiCalls.length, 1);
-    assert.equal(aiCalls[0].model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
+    assert.equal(summarizeRes.status, 200);
+    const summary = await summarizeRes.json();
+    assert.equal(summary.ok, true);
+    assert.equal(summary.mode, 'extractive');
+    assert.ok(summary.summary.length > 0);
+    assert.ok(Array.isArray(summary.bullets));
 
     const askRes = await handleRequest(
-      new Request('https://proxy.example/api/ai', {
+      new Request('https://proxy.example/api/summarize', {
         method: 'POST',
         headers: testHeaders(44, { 'content-type': 'application/json' }),
         body: JSON.stringify({ action: 'ask', url: 'https://news.example/story', question: 'What is this page for?' }),
       }),
-      { runtime: 'Test', env: envAi }
+      { runtime: 'Test' }
     );
     assert.equal(askRes.status, 200);
     const ask = await askRes.json();
     assert.equal(ask.ok, true);
-    assert.equal(ask.mode, 'ai');
-    assert.equal(ask.answer, 'It is for documentation examples [1].');
-    assert.equal(ask.citations[0].id, 1);
+    assert.equal(ask.mode, 'extractive');
+    assert.match(ask.answer, /passages/);
+    assert.ok(Array.isArray(ask.citations));
 
     const askMissing = await handleRequest(
-      new Request('https://proxy.example/api/ai', {
+      new Request('https://proxy.example/api/summarize', {
         method: 'POST',
         headers: testHeaders(45, { 'content-type': 'application/json' }),
         body: JSON.stringify({ action: 'ask', text: 'Some text here.' }),
@@ -653,7 +632,7 @@ test('peek, article extraction, reader page and AI endpoints work with mocked co
     assert.match((await askMissing.json()).error, /Ask a question/);
 
     const wrongMethod = await handleRequest(
-      new Request('https://proxy.example/api/ai', { headers: testHeaders(46) }),
+      new Request('https://proxy.example/api/summarize', { headers: testHeaders(46) }),
       { runtime: 'Test' }
     );
     assert.equal(wrongMethod.status, 405);
@@ -958,7 +937,7 @@ test('rate limiting returns 429 with retry-after and isolates buckets per IP', a
   __resetStores();
   const body = JSON.stringify({ action: 'summarize', text: 'Alpha beta gamma. Delta epsilon zeta.' });
   const makeReq = (ip, n) =>
-    new Request('https://proxy.example/api/ai', {
+    new Request('https://proxy.example/api/summarize', {
       method: 'POST',
       headers: testHeaders(ip, { 'content-type': 'application/json' }),
       body,

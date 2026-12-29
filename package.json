@@ -2,7 +2,7 @@
   "name": "proxy",
   "version": "6.0.0",
   "private": true,
-  "description": "Cynthia Browser — a multi-tab browser shell, web proxy and AI reading companion that runs on Cloudflare Workers and Render.",
+  "description": "Cynthia Browser — a multi-tab browser shell, web proxy and reading companion that runs on Cloudflare Workers and Render.",
   "type": "module",
   "engines": {
     "node": ">=20"
