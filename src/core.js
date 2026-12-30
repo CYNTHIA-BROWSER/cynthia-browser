@@ -3459,7 +3459,7 @@ function proxyCacheStore(key, status, statusText, headers, bodyText) {
 }
 
 function googleSignInContinuation(target) {
-  let cont = 'https://www.youtube.com/';
+  let cont = 'https://www.google.com/';
   try {
     const raw = target.searchParams.get('continue') || target.searchParams.get('continueUrl') || '';
     if (/^https?:\/\//i.test(raw)) {
@@ -3505,7 +3505,7 @@ function isGoogleSignInNavigation(target, request, method, destHeader) {
 function googleSignInBridgeHtml(target) {
   const cont = googleSignInContinuation(target);
   const contJson = JSON.stringify(cont).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
-  const directLogin = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=' + encodeURIComponent('https://www.youtube.com/') + '&hl=en';
+  const directLogin = 'https://accounts.google.com/ServiceLogin?hl=en&continue=' + encodeURIComponent('https://www.google.com/');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Continue with Google · Cynthia Browser</title>
 <style>
 :root{color-scheme:dark}
@@ -12444,7 +12444,7 @@ window.addEventListener('message',function(e){
 });
 function cGooglePing(){try{window.postMessage({source:'cynthia-page',type:'ping'},'*');}catch(e){}}
 function openGoogleSignIn(){
-  var url='https://accounts.google.com/ServiceLogin?service=youtube&continue='+encodeURIComponent('https://www.youtube.com/')+'&hl=en';
+  var url='https://accounts.google.com/ServiceLogin?hl=en&continue='+encodeURIComponent('https://www.google.com/');
   try{window.open(url,'_blank','noopener');}catch(e){try{location.href=url;}catch(e2){}}
   cToast('Opening Google sign-in in a normal tab');
 }
