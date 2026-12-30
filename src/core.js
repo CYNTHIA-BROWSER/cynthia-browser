@@ -3454,6 +3454,13 @@ button.ghost{background:transparent;color:#c4cbe6}
 .install .row{display:flex;gap:8px;flex-wrap:wrap}
 .install .row>*{flex:1;min-width:150px}
 .foot{margin-top:14px;font-size:10px;line-height:1.55;color:#7b84a3;text-align:center}
+.manual{margin-top:12px;padding:12px 13px;border-radius:14px;border:1px solid rgba(170,180,255,.14);background:rgba(255,255,255,.03);font-size:11.5px;color:#b7c0de;line-height:1.6}
+.manual summary{cursor:pointer;font-weight:650;color:#dfe4ff;outline:none}
+.manual p{margin:8px 0;color:#9da6c6;font-size:11px}
+.manual textarea{width:100%;min-height:70px;margin-top:7px;border-radius:10px;border:1px solid rgba(170,180,255,.18);background:rgba(7,9,18,.72);color:#e8ecff;padding:9px 10px;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;outline:none}
+.manual textarea:focus{border-color:rgba(143,134,255,.62)}
+.manual .hint{font-size:10.5px;color:#8f98b8;margin-top:7px}
+.manual button{margin-top:9px;min-height:38px;font-size:12px}
 @media (max-width:420px){.card{padding:22px 18px}.actions{gap:8px}}
 </style></head><body>
 <main class="card">
@@ -3485,6 +3492,14 @@ Install the free Cynthia Companion extension in Chrome or Edge:
 <div class="row"><a class="btn primary" href="/extension/cynthia-browser-opener.zip" download>Download extension (.zip)</a><a class="btn" href="/extension/README.md" target="_blank" rel="noopener">Setup guide</a></div>
 <div class="row" style="margin-top:8px"><a class="btn ghost" href="${escapeAttr(directLogin)}" target="_blank" rel="noopener">Open Google sign-in tab manually</a><button type="button" class="ghost" id="g-check">Check extension</button></div>
 </div>
+<details class="manual" id="g-manual">
+<summary>No extension? Paste cookies instead — works in any browser</summary>
+<p>In a normal tab (not through Cynthia), sign in at <b>google.com</b>. Open DevTools with <b>F12</b> → <b>Network</b>, reload the page, click a request to <b>www.google.com</b>, then right-click it → <b>Copy</b> → <b>Copy as cURL</b> (bash is best). Paste that below.</p>
+<textarea id="g-gcookies" spellcheck="false" placeholder="Paste the google.com request copied as cURL (contains cookie: …)"></textarea>
+<textarea id="g-ycookies" spellcheck="false" placeholder="Optional for YouTube: open youtube.com in a normal tab, copy a youtube.com request as cURL and paste here"></textarea>
+<div class="hint">Only cookie values are read locally on this page; nothing is uploaded. Use box 1 for Gmail/Google/Search, and box 2 too for YouTube.</div>
+<button type="button" class="primary" id="g-import">Import cookies &amp; continue</button>
+</details>
 <p class="foot">Your Google password is only ever typed on Google's own sign-in page. Cynthia never sees it.</p>
 </main>
 <script>
@@ -3512,6 +3527,50 @@ goEl&&goEl.addEventListener('click',function(){
  else{installEl&&(installEl.hidden=false);setMsg('Install the companion extension to connect your Google account.','bad');}
 });
 syncEl&&syncEl.addEventListener('click',function(){userSync=true;waiting=false;setMsg('Checking your Google session…');post('google-sync');});
+function addCookiePairs(chunk,map){
+ String(chunk||'').split(/[;\\r\\n]+/).forEach(function(part){
+  part=part.trim();if(!part)return;
+  if(/^cookie\\s*:/i.test(part))part=part.replace(/^cookie\\s*:\\s*/i,'');
+  if(/^-H\\b|^--?[A-Za-z]/.test(part))return;
+  var i=part.indexOf('=');if(i<=0)return;
+  var name=part.slice(0,i).trim(),val=part.slice(i+1).trim();
+  if(!val)return;
+  if(!/^[A-Za-z0-9!#$%&'*+.^_|~-]+$/.test(name))return;
+  if(name.indexOf('__p_')===0)return;
+  map[name]=val;
+ });
+}
+function parseCookies(text){
+ var map={},s=String(text||''),m,found=false;
+ var reH=/(?:cookie\\s*:\\s*)([^\\r\\n'"]+)/gi;
+ while((m=reH.exec(s))){addCookiePairs(m[1],map);found=true;}
+ var reB=/(?:--cookie|(?:^|\\s)-b)\\s+['"]([^'"]+)['"]/gi;
+ while((m=reB.exec(s))){addCookiePairs(m[1],map);found=true;}
+ if(!found)addCookiePairs(s,map);
+ return map;
+}
+function applyCookies(map,prefix){
+ var n=0;
+ for(var name in map){
+  if(!Object.prototype.hasOwnProperty.call(map,name))continue;
+  try{
+   document.cookie=prefix+name+'='+map[name]+'; Max-Age=2592000; Path=/; Secure; SameSite=Lax';
+   n++;
+  }catch(e){}
+ }
+ return n;
+}
+var importEl=document.getElementById('g-import');
+importEl&&importEl.addEventListener('click',function(){
+ var gtext=(document.getElementById('g-gcookies')||{}).value||'';
+ var ytext=(document.getElementById('g-ycookies')||{}).value||'';
+ var gm=parseCookies(gtext),ym=parseCookies(ytext);
+ var gc=applyCookies(gm,'__p_7796c245_'),yc=applyCookies(ym,'__p_46623f6d_');
+ if(!gc&&!yc){setMsg('No cookies found in that text. Copy a signed-in google.com or youtube.com request as cURL.','bad');return;}
+ if(needsYoutube&&!yc){setMsg('Imported '+gc+' Google cookies. For YouTube, also paste a youtube.com request in the second box, then import again.','bad');return;}
+ if(!needsYoutube&&!gc){setMsg('Imported '+yc+' YouTube cookies. Paste a google.com request in the first box for Google sites.','bad');return;}
+ setMsg('Imported '+gc+' Google + '+yc+' YouTube cookies. Opening…','ok');redirect();
+});
 var checkEl=document.getElementById('g-check');checkEl&&checkEl.addEventListener('click',function(){post('ping');setMsg('Checking for the extension…');});
 function startPoll(){if(timer)return;timer=setInterval(function(){post('google-sync');},1400);setTimeout(function(){if(timer){clearInterval(timer);timer=null;}},180000);}
 window.addEventListener('message',function(e){
@@ -12283,6 +12342,7 @@ function openGoogleSignIn(){
     var html='<div class="b-m-note" style="line-height:1.65">Google blocks password sign-in inside proxy pages. Install the free <b>Cynthia Companion</b> extension once: it opens the real Google sign-in page in a tab and mirrors your Google/YouTube session into Cynthia. Your password is only ever typed on the real Google page.</div>';
     html+='<div class="b-m-note" style="margin-top:9px;line-height:1.7"><b>One-time setup</b><br>1. Download and unzip the extension.<br>2. Open <b>chrome://extensions</b>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and select the unzipped folder.<br>3. Reload this page, then press Google again.</div>';
     html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><a class="b-m-btn primary" href="/extension/cynthia-browser-opener.zip" download style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center">Download extension (.zip)</a><button type="button" class="b-m-btn" id="c-google-ext-check">I installed it — check again</button></div>';
+    html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="b-m-btn" id="c-google-manual">No extension? Paste cookies instead</button></div>';
     html+='<div style="margin-top:10px"><a class="btn small" href="'+esc(loginUrl)+'" target="_blank" rel="noopener">Open Google sign-in tab manually</a></div>';
     openShellModal({eyebrow:'Google account',title:'Sign in with Google',sub:'Use any Google account in Cynthia for Gmail, YouTube, Drive and Google.',narrow:true,body:html,onMount:function(body){
       var chk=body.querySelector('#c-google-ext-check');
@@ -12293,8 +12353,68 @@ function openGoogleSignIn(){
           else cToast('Extension not detected yet — reload this page after loading it');
         },450);
       });
+      var man=body.querySelector('#c-google-manual');
+      if(man)man.addEventListener('click',function(){closeShellModal();openGoogleCookieImport();});
     }});
   },80);
+}
+function cGoogleParseCookies(text){
+  var map={},s=String(text||''),m,found=false;
+  function add(chunk){
+    String(chunk||'').split(/[;\\r\\n]+/).forEach(function(part){
+      part=part.trim();if(!part)return;
+      if(/^cookie\\s*:/i.test(part))part=part.replace(/^cookie\\s*:\\s*/i,'');
+      if(/^-H\\b|^--?[A-Za-z]/.test(part))return;
+      var i=part.indexOf('=');if(i<=0)return;
+      var name=part.slice(0,i).trim(),val=part.slice(i+1).trim();
+      if(!val)return;
+      if(!/^[A-Za-z0-9!#$%&'*+.^_|~-]+$/.test(name))return;
+      if(name.indexOf('__p_')===0)return;
+      map[name]=val;
+    });
+  }
+  var reH=/(?:cookie\\s*:\\s*)([^\\r\\n'"]+)/gi;
+  while((m=reH.exec(s))){add(m[1]);found=true;}
+  var reB=/(?:--cookie|(?:^|\\s)-b)\\s+['"]([^'"]+)['"]/gi;
+  while((m=reB.exec(s))){add(m[1]);found=true;}
+  if(!found)add(s);
+  return map;
+}
+function cGoogleApplyCookies(map,prefix){
+  var n=0;
+  for(var name in map){
+    if(!Object.prototype.hasOwnProperty.call(map,name))continue;
+    try{
+      document.cookie=prefix+name+'='+map[name]+'; Max-Age=2592000; Path=/; Secure; SameSite=Lax';
+      n++;
+    }catch(e){}
+  }
+  return n;
+}
+function openGoogleCookieImport(){
+  var areaStyle='width:100%;min-height:78px;border-radius:10px;border:1px solid rgba(170,180,255,.2);background:rgba(7,9,18,.7);color:#e8ecff;padding:9px;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;box-sizing:border-box';
+  var html='<div class="b-m-note" style="line-height:1.65">No extension needed. In a normal Chrome tab (not through Cynthia), sign in at <b>google.com</b>. Press <b>F12</b> → <b>Network</b>, reload the page, click a request to <b>www.google.com</b>, right-click → <b>Copy</b> → <b>Copy as cURL</b>. Paste it below.</div>';
+  html+='<div style="margin-top:10px"><textarea id="c-gcookies" spellcheck="false" placeholder="Paste google.com Copy as cURL here…" style="'+areaStyle+'"></textarea></div>';
+  html+='<div style="margin-top:8px"><textarea id="c-ycookies" spellcheck="false" placeholder="Optional for YouTube: open youtube.com in a normal tab, copy a youtube.com request as cURL and paste here" style="'+areaStyle+'"></textarea></div>';
+  html+='<div class="b-m-note" style="margin-top:8px;line-height:1.55;font-size:11px">Only cookie values are read locally in this page. Box 1 is for Gmail/Google/Search; box 2 is also needed for YouTube.</div>';
+  html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="b-m-btn primary" id="c-import-cookies">Import cookies</button></div>';
+  openShellModal({eyebrow:'Google account',title:'Connect with cookies',sub:'No extension required — paste a signed-in request from your browser.',narrow:true,body:html,onMount:function(body){
+    var btn=body.querySelector('#c-import-cookies');
+    if(btn)btn.addEventListener('click',function(){
+      var gEl=body.querySelector('#c-gcookies'),yEl=body.querySelector('#c-ycookies');
+      var gm=cGoogleParseCookies(gEl?gEl.value:''),ym=cGoogleParseCookies(yEl?yEl.value:'');
+      var gc=cGoogleApplyCookies(gm,'__p_7796c245_'),yc=cGoogleApplyCookies(ym,'__p_46623f6d_');
+      if(!gc&&!yc){cToast('No cookies found in that text — copy a signed-in google.com or youtube.com request as cURL');return;}
+      closeShellModal();
+      cToast('Imported '+gc+' Google + '+yc+' YouTube cookies');
+      var dest=gc>0?'https://www.google.com/':'https://www.youtube.com/';
+      try{
+        if(typeof navigateActive==='function')navigateActive('/p/'+dest);
+        else if(typeof newTab==='function')newTab('/p/'+dest,true);
+        else location.href='/p/'+dest;
+      }catch(e){try{location.href='/p/'+dest;}catch(e2){}}
+    });
+  }});
 }
 function cBindNav(){
   function byId(id){return document.getElementById(id);}
