@@ -761,6 +761,14 @@ function serializeAttrs(tagName, attrs, selfClosing) {
   return out + (selfClosing ? ' />' : '>');
 }
 
+function isGoogleDirectHost(host) {
+  const h = String(host || '').toLowerCase().replace(/\.$/, '');
+  if (!h) return false;
+  return /(^|\.)google\.(?:com(?:\.[a-z]{2})?|co\.[a-z]{2}|[a-z]{2,3})$/.test(h) ||
+    /(^|\.)(?:googleapis|gstatic|googleusercontent|googlevideo|youtube|youtube-nocookie|gmail|googlemail|withgoogle|ggpht|ytimg)\.com$/.test(h) ||
+    /(^|\.)(?:youtu\.be|g\.co|goo\.gl)$/.test(h);
+}
+
 function rewriteTag(rawTag, tagName, base, options = {}) {
   const openMatch = rawTag.match(/^<([a-zA-Z][\w:-]*)/);
   if (!openMatch) return rawTag;
@@ -774,6 +782,25 @@ function rewriteTag(rawTag, tagName, base, options = {}) {
     return '';
   }
 
+  // Google-owned destinations stay direct: open them in a real browser tab so
+  // normal Google login and cookies work, instead of funneling them through the proxy.
+  let googleDirectAnchor = false;
+  let googleDirectHref = '';
+  if (tagName === 'a') {
+    const hrefAttr = attrs.find((a) => a.name.toLowerCase() === 'href' && a.value !== null);
+    if (hrefAttr) {
+      try {
+        const u = new URL(decodeHtmlEntities(hrefAttr.value), base);
+        if ((u.protocol === 'http:' || u.protocol === 'https:') && isGoogleDirectHost(u.hostname)) {
+          googleDirectAnchor = true;
+          googleDirectHref = u.href;
+        }
+      } catch {
+        /* keep normal rewriting */
+      }
+    }
+  }
+
   const out = [];
   for (const attr of attrs) {
     const lower = attr.name.toLowerCase();
@@ -781,6 +808,14 @@ function rewriteTag(rawTag, tagName, base, options = {}) {
     if (attr.value === null) {
       out.push({ name: attr.name, value: null, raw: true });
       continue;
+    }
+
+    if (googleDirectAnchor) {
+      if (lower === 'href') {
+        out.push({ name: attr.name, value: googleDirectHref });
+        continue;
+      }
+      if (lower === 'target' || lower === 'rel') continue;
     }
 
     // SRI hashes and CORS modes no longer apply once resources go through the proxy.
@@ -828,6 +863,11 @@ function rewriteTag(rawTag, tagName, base, options = {}) {
 
     // Untouched attribute: preserve its original escaping.
     out.push({ name: attr.name, value: attr.value, raw: true });
+  }
+
+  if (googleDirectAnchor) {
+    out.push({ name: 'target', value: '_blank' });
+    out.push({ name: 'rel', value: 'noopener noreferrer' });
   }
 
   return serializeAttrs(tagName, out, selfClosing);
@@ -1305,6 +1345,16 @@ function fixSourcePath(a){
     }
   }catch(e){}
 }
+function isGoogleDirectHost(h){h=String(h||"").toLowerCase();return /(^|\\.)google\\.(?:com(?:\\.[a-z]{2})?|co\\.[a-z]{2}|[a-z]{2,3})$/.test(h)||/(^|\\.)(?:googleapis|gstatic|googleusercontent|googlevideo|youtube|youtube-nocookie|gmail|googlemail|withgoogle|ggpht|ytimg)\\.com$/.test(h)||/(^|\\.)(?:youtu\\.be|g\\.co|goo\\.gl)$/.test(h);}
+function googleDirectUrl(u){
+  try{
+    var s=String(u==null?"":u).trim();if(!s)return "";
+    if(s.indexOf(P)===0)s=s.slice(P.length);
+    var a=new URL(s,T);
+    if((a.protocol==="http:"||a.protocol==="https:")&&isGoogleDirectHost(a.hostname))return a.href;
+  }catch(e){}
+  return "";
+}
 function prox(u,block){
   u=String(u==null?"":u).trim();
   if(!u||u.charAt(0)==="#")return u;
@@ -1722,7 +1772,7 @@ try{if(navigator&&navigator.sendBeacon){var _b=navigator.sendBeacon.bind(navigat
       }
     }
   }catch(e){}
-try{if(window.open){var _o=window.open;window.open=function(){var a=Array.prototype.slice.call(arguments);if(a.length>0&&a[0]!=null){var p=prox(a[0],true);if(p===false)return null;a[0]=p;}return _o.apply(window,a);};}}catch(e){}
+try{if(window.open){var _o=window.open;window.open=function(){var a=Array.prototype.slice.call(arguments);if(a.length>0&&a[0]!=null){var gd=googleDirectUrl(a[0]);if(gd){a[0]=gd;}else{var p=prox(a[0],true);if(p===false)return null;a[0]=p;}}return _o.apply(window,a);};}}catch(e){}
 try{if(navigator.serviceWorker&&navigator.serviceWorker.register){var _sw=function(){return Promise.reject(new Error("Service workers are disabled inside Cynthia Browser"));};try{Object.defineProperty(ServiceWorkerContainer.prototype,"register",{configurable:true,writable:true,value:_sw});}catch(e){navigator.serviceWorker.register=_sw;}}}catch(e){}
 try{["pushState","replaceState"].forEach(function(n){var orig=history[n];if(!orig)return;history[n]=function(s,t,u){
   if(u!==undefined&&u!==null){
@@ -1742,9 +1792,22 @@ try{document.addEventListener("click",function(e){
   var raw=a.getAttribute("href");if(!raw||raw.charAt(0)==="#"||/^(javascript|mailto|tel|sms|data|blob|magnet):/i.test(raw))return;
   var dest;try{dest=new URL(a.href);}catch(err){return;}
   if(dest.origin===O&&dest.pathname.indexOf(P)===0)return;
+  var gd=googleDirectUrl(raw);if(gd){e.preventDefault();e.stopImmediatePropagation();try{window.open(gd,"_blank","noopener");}catch(err){}return;}
   var target=prox(raw);
   if(a.target==="_blank"){e.preventDefault();window.open(target,"_blank","noopener");}
   else{a.setAttribute("href",target);}
+},true);}catch(e){}
+try{document.addEventListener("submit",function(e){
+  var f=e.target;if(!f||f.tagName!=="FORM")return;
+  var gd=googleDirectUrl(f.getAttribute("action")||f.action||"");if(!gd)return;
+  e.preventDefault();e.stopImmediatePropagation();
+  try{
+    var u=new URL(gd);
+    if(String(f.method||"get").toLowerCase()==="get"){
+      var fd=new FormData(f);fd.forEach(function(v,k){u.searchParams.set(k,v);});
+    }
+    window.open(u.href,"_blank","noopener");
+  }catch(err){try{window.open(gd,"_blank","noopener");}catch(e2){}}
 },true);}catch(e){}
 try{
   var d=Object.getOwnPropertyDescriptor(Document.prototype,"cookie");
@@ -3411,6 +3474,24 @@ function googleSignInContinuation(target) {
   return cont;
 }
 
+function googleDirectLandingHtml(target) {
+  const href = typeof target === 'string' ? target : target.href;
+  const json = JSON.stringify(href).replace(/</g, '\\u003c');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Opening Google…</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef1ff;background:radial-gradient(1000px 600px at 20% 0%,rgba(124,112,255,.22),transparent 60%),#05060d;display:grid;place-items:center;padding:20px}
+.card{width:min(440px,100%);border:1px solid rgba(170,180,255,.16);border-radius:22px;background:linear-gradient(160deg,rgba(22,25,48,.9),rgba(9,11,22,.94));box-shadow:0 30px 80px -35px rgba(0,0,0,.9);padding:26px;text-align:center}
+.badge{display:inline-block;padding:5px 10px;border-radius:999px;border:1px solid rgba(124,112,255,.32);background:rgba(124,112,255,.12);color:#c9c3ff;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+h1{margin:14px 0 8px;font-size:23px;letter-spacing:-.02em}p{margin:0;color:#9da6c6;font-size:13px;line-height:1.6}
+a{display:inline-flex;align-items:center;justify-content:center;margin-top:17px;min-height:44px;padding:0 20px;border-radius:13px;background:linear-gradient(135deg,#8f86ff,#6e7dff);color:#fff;font:650 13px/1.2 inherit;text-decoration:none}
+.hint{margin-top:11px;font-size:10.5px;color:#7b84a3}
+</style></head><body><main class="card"><span class="badge">Cynthia Browser · Google direct</span><h1>Opening Google…</h1><p>Google sites open directly in a normal browser tab so you can sign in normally with any account — no extension or cookie pasting.</p><a id="g-open" href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer">Open Google directly</a><p class="hint">If nothing opens automatically, click the button above.</p></main>
+<script>
+(function(){var u=${json};var w=null;try{w=window.open(u,'_blank','noopener');}catch(e){}if(!w){setTimeout(function(){try{if(window.top!==window){window.top.location.href=u;}else{location.href=u;}}catch(e){try{location.href=u;}catch(e2){}}},120);}})();
+</script></body></html>`;
+}
+
 function isGoogleSignInNavigation(target, request, method, destHeader) {
   if (method !== 'GET') return false;
   if (target.hostname.toLowerCase() !== 'accounts.google.com') return false;
@@ -3659,16 +3740,22 @@ async function handleProxy(request, url, targetUrl, options) {
   const textOnly = options.textOnly === true;
   const destHeader = (request.headers.get('sec-fetch-dest') || '').toLowerCase();
   const inFrame = destHeader === 'iframe' || destHeader === 'frame' || destHeader === 'embed' || destHeader === 'object';
+  if ((method === 'GET' || method === 'HEAD') && destHeader === 'document' && isGoogleDirectHost(target.hostname)) {
+    return new Response(null, {
+      status: 302,
+      headers: { location: target.href, 'cache-control': 'no-store' },
+    });
+  }
   if (isGoogleSignInNavigation(target, request, method, destHeader)) {
-    return new Response(googleSignInBridgeHtml(target), {
+    return new Response(googleDirectLandingHtml(target), {
       status: 200,
       statusText: 'OK',
       headers: {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
-        'x-cynthia-google': 'bridge',
+        'x-cynthia-google': 'direct',
         'content-security-policy':
-          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self' blob: data:; form-action 'self'; base-uri 'none'",
+          "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
       },
     });
   }
@@ -8197,7 +8284,7 @@ function navigateActive(path){
   if(typeof v7KillBlocked==='function' && v7KillBlocked(path)){v7KillNotice();return;}
   if(typeof v7ApplySiteRoute==='function' && v7ApplySiteRoute(path))return;
   var directTarget=directBypassTarget(path);
-  if(directTarget){try{window.open(directTarget,'_blank','noopener');}catch(e){}if(PX.toast)PX.toast('Direct mode — opened '+(hostOf(directTarget)||'site')+' without the proxy (your IP is visible)',{duration:2800});return;}
+  if(directTarget){try{window.open(directTarget,'_blank','noopener');}catch(e){}if(PX.toast){var dh='';try{dh=new URL(directTarget).hostname.replace(/^www\\./,'');}catch(e){}PX.toast(isGoogleDirectHost(dh)?('Opening '+dh+' directly in a normal tab — sign in normally there'):('Direct mode — opened '+(hostOf(directTarget)||'site')+' without the proxy (your IP is visible)'),{duration:2800});}return;}
   var tab=activeTab();if(!tab)tab=newTab('',true,{newTabView:true});
   loadUrl(tab,path);
 }
@@ -8827,10 +8914,18 @@ function bindFrame(tab,doc){
       doc.__cynthiaBw=true;
       doc.addEventListener('mousedown',function(){closeMenu();closeCtx();hideSuggest();},true);
       doc.addEventListener('click',function(ev){
+        if(ev.defaultPrevented)return;
         var a=ev.target&&ev.target.closest?ev.target.closest('a[href]'):null;if(!a)return;
+        var href=a.getAttribute('href')||'';
+        var gd=googleDirectFromHref(href);
+        if(gd){
+          ev.preventDefault();ev.stopImmediatePropagation();
+          try{window.open(gd,'_blank','noopener');}catch(e){}
+          try{if(PX.toast)PX.toast('Opening '+(hostOf(gd)||'Google')+' directly in a normal tab',{duration:2200});}catch(e){}
+          return;
+        }
         var tgt=String(a.getAttribute('target')||'').toLowerCase();
         if(tgt!=='_blank'&&tgt!=='_top'&&tgt!=='_parent')return;
-        var href=a.getAttribute('href')||'';
         if(href.charAt(0)!=='/'||href.charAt(1)==='/')return;
         ev.preventDefault();ev.stopPropagation();
         if(tgt==='_blank'){newTab(href,true);}else{navigateActive(href);}
@@ -10681,12 +10776,29 @@ var CUSTOM_ENGINES_KEY='px_custom_engines_v1';
 var BUILTIN_ENGINE_LIST=[['bing','Bing'],['wiby','Wiby'],['wikipedia','Wikipedia'],['duckduckgo','DuckDuckGo'],['brave','Brave Search']];
 function getCustomEngines(){var l=bGet(CUSTOM_ENGINES_KEY,[]);if(!Array.isArray(l))return [];return l.filter(function(e){return e&&e.id&&e.name&&e.url;}).slice(0,20);}
 function saveCustomEngines(l){bSet(CUSTOM_ENGINES_KEY,l.slice(0,20));syncEngineSelects();}
+function isGoogleDirectHost(h){h=String(h||'').toLowerCase();return /(^|\\.)google\\.(?:com(?:\\.[a-z]{2})?|co\\.[a-z]{2}|[a-z]{2,3})$/.test(h)||/(^|\\.)(?:googleapis|gstatic|googleusercontent|googlevideo|youtube|youtube-nocookie|gmail|googlemail|withgoogle|ggpht|ytimg)\\.com$/.test(h)||/(^|\\.)(?:youtu\\.be|g\\.co|goo\\.gl)$/.test(h);}
+function googleDirectFromHref(href){
+  try{
+    var s=String(href||'').trim();if(!s)return '';
+    if(/^(javascript|mailto|tel|sms|data|blob|about|magnet):/i.test(s)||s.charAt(0)==='#')return '';
+    var u;
+    if(s.indexOf('/p/')===0){u=new URL(s.slice(3));}
+    else if(s.indexOf('/p/')===1){u=new URL(s.slice(3));}
+    else{
+      u=new URL(s,location.href);
+      if(u.origin===location.origin&&u.pathname.indexOf('/p/')===0)u=new URL(u.pathname.slice(3)+u.search+u.hash);
+    }
+    if((u.protocol==='http:'||u.protocol==='https:')&&isGoogleDirectHost(u.hostname))return u.href;
+  }catch(e){}
+  return '';
+}
 function directBypassTarget(path){
   if(!path||path.indexOf('/p/')!==0)return '';
   var u='';try{u=targetUrl(path)||'';}catch(e){return '';}
   if(!u)return '';
   var h='';try{h=new URL(u).hostname.toLowerCase();}catch(e){return '';}
   if(!h)return '';
+  if(isGoogleDirectHost(h))return u;
   var rules=getSiteRules(h);
   return rules.proxy===false?u:'';
 }
@@ -11674,7 +11786,7 @@ function openAccountModal(mode,notice){
   var cur=cCurrentAccount();if(cur){openProfileModal();return;}
   mode=mode==='signin'?'signin':'create';
   var html='<div class="c-acct-tabs"><button type="button" class="c-acct-tab'+(mode==='signin'?' active':'')+'" data-auth-tab="signin">Sign in</button><button type="button" class="c-acct-tab'+(mode==='create'?' active':'')+'" data-auth-tab="create">Create account</button><button type="button" class="c-acct-tab" data-auth-tab="recover">Recover</button></div>';
-  html+='<button type="button" class="c-acct-btn" id="c-auth-google" style="margin-top:10px">Sign in with Google</button><div class="b-m-note" style="margin:8px 0 2px;line-height:1.55;text-align:center">For Gmail, YouTube, Drive and Google through Cynthia — no Cynthia account needed.</div>';
+  html+='<button type="button" class="c-acct-btn" id="c-auth-google" style="margin-top:10px">Sign in with Google</button><div class="b-m-note" style="margin:8px 0 2px;line-height:1.55;text-align:center">Opens the normal Google sign-in page in a new tab — works with any Google account.</div>';
   html+='<p class="b-m-note" style="margin:10px 0 12px;line-height:1.55">No email needed - just pick a username and password. Your Cynthia account works on every device you sign in from.</p>';
   if(notice)html+='<div class="b-m-note" style="margin-bottom:8px;color:#a9e8c4">'+esc(notice)+'</div>';
   html+='<form id="c-auth-form" style="display:flex;flex-direction:column;gap:9px" autocomplete="off">';
@@ -12332,32 +12444,9 @@ window.addEventListener('message',function(e){
 });
 function cGooglePing(){try{window.postMessage({source:'cynthia-page',type:'ping'},'*');}catch(e){}}
 function openGoogleSignIn(){
-  cGooglePing();
-  setTimeout(function(){
-    if(cGoogleExtReady){
-      try{window.postMessage({source:'cynthia-page',type:'google-login'},'*');}catch(e){}
-      cToast('Opening Google sign-in in a new tab');
-      return;
-    }
-    var loginUrl='https://accounts.google.com/ServiceLogin?service=youtube&continue='+encodeURIComponent('https://www.youtube.com/')+'&hl=en';
-    var html='<div class="b-m-note" style="line-height:1.65">Google blocks password sign-in inside proxy pages. Install the free <b>Cynthia Companion</b> extension once: it opens the real Google sign-in page in a tab and mirrors your Google/YouTube session into Cynthia. Your password is only ever typed on the real Google page.</div>';
-    html+='<div class="b-m-note" style="margin-top:9px;line-height:1.7"><b>One-time setup</b><br>1. Download and unzip the extension.<br>2. Open <b>chrome://extensions</b>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and select the unzipped folder.<br>3. Reload this page, then press Google again.</div>';
-    html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><a class="b-m-btn primary" href="/extension/cynthia-browser-opener.zip" download style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center">Download extension (.zip)</a><button type="button" class="b-m-btn" id="c-google-ext-check">I installed it — check again</button></div>';
-    html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="b-m-btn" id="c-google-manual">No extension? Paste cookies instead</button></div>';
-    html+='<div style="margin-top:10px"><a class="btn small" href="'+esc(loginUrl)+'" target="_blank" rel="noopener">Open Google sign-in tab manually</a></div>';
-    openShellModal({eyebrow:'Google account',title:'Sign in with Google',sub:'Use any Google account in Cynthia for Gmail, YouTube, Drive and Google.',narrow:true,body:html,onMount:function(body){
-      var chk=body.querySelector('#c-google-ext-check');
-      if(chk)chk.addEventListener('click',function(){
-        cGooglePing();
-        setTimeout(function(){
-          if(cGoogleExtReady){closeShellModal();openGoogleSignIn();}
-          else cToast('Extension not detected yet — reload this page after loading it');
-        },450);
-      });
-      var man=body.querySelector('#c-google-manual');
-      if(man)man.addEventListener('click',function(){closeShellModal();openGoogleCookieImport();});
-    }});
-  },80);
+  var url='https://accounts.google.com/ServiceLogin?service=youtube&continue='+encodeURIComponent('https://www.youtube.com/')+'&hl=en';
+  try{window.open(url,'_blank','noopener');}catch(e){try{location.href=url;}catch(e2){}}
+  cToast('Opening Google sign-in in a normal tab');
 }
 function cGoogleParseCookies(text){
   var map={},s=String(text||''),m,found=false;

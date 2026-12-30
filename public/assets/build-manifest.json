@@ -1,5 +1,5 @@
 {
-  "builtAt": "2026-12-30T17:24:08.522Z",
+  "builtAt": "2026-12-30T17:33:04.097Z",
   "assets": {
     "css": {
       "source": "cynthia-v6.css",
@@ -56,28 +56,28 @@
     "shellBrowserJs": {
       "source": "src/core.js#HOME_JS+BROWSER_JS",
       "minified": "cynthia-browser.min.js",
-      "hashed": "cynthia-browser.a49e431037.js",
-      "sha256": "6bba60b26cc33addb77f2181d3d16c8ea7aa456629ceb390f76acbf932ab1160",
-      "minifiedSha256": "a49e431037b5b889607a8159cae2a11627f243e318d0eb8feb331be1476d22e0",
-      "bytes": 506406,
-      "brBytes": 121680,
-      "gzipBytes": 153416,
+      "hashed": "cynthia-browser.9ad2a03532.js",
+      "sha256": "1bb603a7ce2a3147497266ef56f2f09a862cfaf4cd6b37d96b0f8113844ad5a5",
+      "minifiedSha256": "9ad2a035322d806df2073fe40f1d11613b98aa4c1302835bbc487dee24c95834",
+      "bytes": 505716,
+      "brBytes": 121679,
+      "gzipBytes": 153297,
       "budget": 573440,
       "withinBudget": true,
-      "cspHash": "'sha256-pJ5DEDe1uIlgeoFZyuKhFifyQ+MY0OuP6zMb4UdtIuA='"
+      "cspHash": "'sha256-mtKgNTItgG3yBz/kDx0RYTuYqkwTAoNbvEh97iTJWDQ='"
     },
     "runtimeJs": {
       "source": "src/core.js#RUNTIME_JS",
       "minified": "cynthia-runtime.min.js",
-      "hashed": "cynthia-runtime.540ce32254.js",
-      "sha256": "4342924ca3a9aab85294a0a6eff683b5a404bbdd99f6d51105cb30a7df4a5ca6",
-      "minifiedSha256": "540ce32254e1249c07fe8dff5f68c2aee8c603084eefffac19d4a9a424ee6649",
-      "bytes": 33157,
-      "brBytes": 8753,
-      "gzipBytes": 9810,
+      "hashed": "cynthia-runtime.d15d14946d.js",
+      "sha256": "fba198502da30ffc5fd44c406847bbdd1270b6c375267b6622c6c6dab81b25b5",
+      "minifiedSha256": "d15d14946d043024e09383db44913d631af8634eaca860336f2ffcab3e65dd45",
+      "bytes": 34285,
+      "brBytes": 9035,
+      "gzipBytes": 10184,
       "budget": 46080,
       "withinBudget": true,
-      "cspHash": "'sha256-VAzjIlThJJwH/o3/X2jCrujGAwhO7/+sGdSppCTuZkk='"
+      "cspHash": "'sha256-0V0UlG0EMCTgk4PbRJE9Yxr4Y06sqGAzby/8qz5l3UU='"
     },
     "toolbarJs": {
       "source": "src/core.js#TOOLBAR_JS",
@@ -103,5 +103,5 @@
     "toolbarJs": true
   },
   "version": "6.0.0",
-  "revision": "4e73d1a8"
+  "revision": "eb19321b"
 }
