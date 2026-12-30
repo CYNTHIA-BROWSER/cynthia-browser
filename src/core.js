@@ -3464,7 +3464,7 @@ function googleSignInContinuation(target) {
     const raw = target.searchParams.get('continue') || target.searchParams.get('continueUrl') || '';
     if (/^https?:\/\//i.test(raw)) {
       const parsed = new URL(raw);
-      if (!/(^|\.)accounts\.google\.com$/i.test(parsed.hostname) && !/(^|\.)accounts\.youtube\.com$/i.test(parsed.hostname)) {
+      if (!/(^|\.)(accounts\.)?google\.com$/i.test(parsed.hostname) && !/(^|\.)(youtube\.com|youtu\.be)$/i.test(parsed.hostname)) {
         cont = parsed.href;
       }
     }
@@ -3475,7 +3475,16 @@ function googleSignInContinuation(target) {
 }
 
 function googleDirectLandingHtml(target) {
-  const href = typeof target === 'string' ? target : target.href;
+  let href = typeof target === 'string' ? target : target.href;
+  try {
+    const t = new URL(href);
+    if (t.hostname.toLowerCase() === 'accounts.google.com') {
+      const raw = t.searchParams.get('continue') || '';
+      if (!raw || /(^|\.)(youtube\.com|youtu\.be)$/i.test(new URL(raw).hostname)) href = 'https://www.google.com/';
+    }
+  } catch {
+    /* keep original href */
+  }
   const json = JSON.stringify(href).replace(/</g, '\\u003c');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Opening Google…</title>
 <style>
@@ -6416,7 +6425,7 @@ html[data-resolved-theme="light"] .b-link-preview,html[data-resolved-theme="ligh
 .browser:not(.has-page).sidebar-open .browser-start{margin-left:0}
 .browser.home-view .browser-start{display:block!important}
 .browser.home-view .browser-panes{display:none!important}
-.browser.home-view .c-nav,.browser.home-view .c-banner{display:none!important}
+.c-nav,.c-banner{display:none!important}
 .browser.home-view .c-main{padding-top:clamp(10px,3vh,32px)}
 .browser.home-view #b-home{background:var(--glass-2);color:var(--text)}
 @keyframes cBgPan{0%{background-position:0% 0%,100% 0%,50% 50%}100%{background-position:100% 100%,0% 100%,50% 50%}}
@@ -7693,7 +7702,7 @@ document.addEventListener('keydown',function(e){
   if(e.key==='/'&&!/^(input|textarea|select)$/.test(tag)&&!(ae&&ae.isContentEditable)&&!(e.ctrlKey||e.metaKey||e.altKey)){var q=document.querySelector('input[name=q]');if(q){e.preventDefault();q.focus();if(q.select)q.select();}}
 });
 try{applyTheme();applyAccent();applyA11y();syncStars();}catch(e){}
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){try{if(window.caches&&caches.keys){caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='proxy-shell-v26'&&k!=='proxy-offline-v5'){caches.delete(k);}});}).catch(function(){});}}catch(e){}
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){try{if(window.caches&&caches.keys){caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='proxy-shell-v27'&&k!=='proxy-offline-v5'){caches.delete(k);}});}).catch(function(){});}}catch(e){}
 navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).then(function(reg){window.__cynthiaSW=reg;var announced=null;function skipWaiting(w){try{w.postMessage({type:'SKIP_WAITING'});}catch(e){}}function ready(w){if(!w||w===announced)return;announced=w;if(!window.PX||!PX.toast){skipWaiting(w);return;}PX.toast('Update ready — refresh to load the new Cynthia Browser',{duration:9000,undoLabel:'Refresh',undo:function(){skipWaiting(w);var done=false;var go=function(){if(done)return;done=true;location.reload();};try{navigator.serviceWorker.addEventListener('controllerchange',go,{once:true});}catch(e){}setTimeout(go,800);}});}if(reg.waiting&&navigator.serviceWorker.controller)skipWaiting(reg.waiting);reg.addEventListener('updatefound',function(){var nw=reg.installing;if(!nw)return;nw.addEventListener('statechange',function(){if(nw.state==='installed'&&navigator.serviceWorker.controller)ready(nw);});});}).catch(function(){});});}
 })();
 `;
@@ -12444,9 +12453,9 @@ window.addEventListener('message',function(e){
 });
 function cGooglePing(){try{window.postMessage({source:'cynthia-page',type:'ping'},'*');}catch(e){}}
 function openGoogleSignIn(){
-  var url='https://accounts.google.com/ServiceLogin?hl=en&continue='+encodeURIComponent('https://www.google.com/');
+  var url='https://www.google.com/';
   try{window.open(url,'_blank','noopener');}catch(e){try{location.href=url;}catch(e2){}}
-  cToast('Opening Google sign-in in a normal tab');
+  cToast('Opened Google in a normal tab — sign in there');
 }
 function cGoogleParseCookies(text){
   var map={},s=String(text||''),m,found=false;
@@ -16313,7 +16322,7 @@ function v8CacheShell(){
   var urls=['/','/library','/tools','/manifest.webmanifest','/icon.svg'];
   return caches.keys().then(function(keys){
     var shell=null;for(var i=0;i<keys.length;i++){if(keys[i].indexOf('proxy-shell-')===0){shell=keys[i];break;}}
-    return caches.open(shell||'proxy-shell-v21');
+    return caches.open(shell||'proxy-shell-v27');
   }).then(function(cache){
     return Promise.all(urls.map(function(u){
       return fetch(u,{cache:'reload'}).then(function(r){if(r&&r.ok)return cache.put(u,r.clone());}).catch(function(){});
@@ -17202,7 +17211,7 @@ function engineOptions(selected, { disabled = false } = {}) {
 
 function renderHome({ runtime }) {
   const content = `
-<div class="browser" id="browser">
+<div class="browser home-view" id="browser">
   <canvas class="b-shell-stars" id="b-shell-stars" aria-hidden="true"></canvas>
   <header class="browser-chrome">
     <div class="tabstrip">
@@ -17876,7 +17885,7 @@ function renderToolsPage({ runtime, origin, features }) {
   const extManifest = `{
   "manifest_version": 3,
   "name": "Cynthia Browser Companion",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Open tabs through Cynthia Browser and keep your Google sign-in synced inside Cynthia's proxy.",
   "action": { "default_title": "Open in Cynthia Browser" },
   "background": { "service_worker": "background.js" },
@@ -20224,7 +20233,7 @@ export async function handleRequest(request, options = {}) {
       }
     }
 
-    const shellCacheControl = getAccessKey(options.env) ? 'no-cache' : 'public, max-age=30, stale-while-revalidate=300';
+    const shellCacheControl = 'no-store';
     if (path === '/' || path === '/index.html' || path === '/browser' || path === '/home') {
       return await cachedHtml(
         request,

@@ -4,7 +4,7 @@
 //    so Google services stay signed in through the proxy. Cookie values never leave
 //    the browser: they are copied between origins the browser already trusts.
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const PROXY_TARGETS = [
   'https://cynthia-browser.pages.dev',
   'https://cynthia-browser.crookshanksgamingyt.workers.dev',
@@ -22,10 +22,7 @@ const SESSION_NAMES = new Set([
 const SYNCED_KEY = 'cynthiaSyncedCookiesV1';
 const SIG_KEY = 'cynthiaCookieSigV1';
 const STATUS_KEY = 'cynthiaGoogleStatusV1';
-const LOGIN_URL =
-  'https://accounts.google.com/ServiceLogin?service=youtube&continue=' +
-  encodeURIComponent('https://www.youtube.com/') +
-  '&hl=en';
+const LOGIN_URL = 'https://www.google.com/';
 
 let syncChain = Promise.resolve();
 let syncTimer = null;

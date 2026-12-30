@@ -1,5 +1,5 @@
 {
-  "builtAt": "2026-12-30T17:44:20.785Z",
+  "builtAt": "2026-12-30T23:22:13.714Z",
   "assets": {
     "css": {
       "source": "cynthia-v6.css",
@@ -30,41 +30,41 @@
     "shellCss": {
       "source": "src/core.js#BASE_CSS+PREMIUM_CSS",
       "minified": "cynthia-shell.min.css",
-      "hashed": "cynthia-shell.53b4573f55.css",
-      "sha256": "7ffd7e02e8a92c8f0de54079f2272d524e8af72c9e7d5388cf68b8a60c75da5b",
-      "minifiedSha256": "53b4573f5551e860e821d371a63640f695e1d706db7a546621fe4f1c0b0377f6",
-      "bytes": 263434,
-      "brBytes": 37321,
+      "hashed": "cynthia-shell.3b2c31c9d8.css",
+      "sha256": "1ec77646ac710a5a9abc108affd488c5c9afda737849bad661e612c39cb0b09a",
+      "minifiedSha256": "3b2c31c9d836f5f6bd08a136bede74ee0c8c2a4e9d7c44c6ad6498c937975106",
+      "bytes": 263396,
+      "brBytes": 37335,
       "gzipBytes": 46162,
       "budget": 296960,
       "withinBudget": true,
-      "cspHash": "'sha256-U7RXP1VR6GDoIdNxpjZA9pXh1wbbelRmIf5PHAsDd/Y='"
+      "cspHash": "'sha256-Oywxydg29fa9CKE2vt507gyMKk6dfETGrWSYyTeXUQY='"
     },
     "shellJs": {
       "source": "src/core.js#APP_JS+IP_CHIP_JS+PREMIUM_JS",
       "minified": "cynthia-shell.min.js",
-      "hashed": "cynthia-shell.7d33cbece3.js",
-      "sha256": "9b8a48aed611816906595fbce7e38ca391ba325bac8c674296facf4baefc34bc",
-      "minifiedSha256": "7d33cbece36ee885082574e75776f522d2fa162b5cf16b7abcaf0c38a2494f7d",
+      "hashed": "cynthia-shell.325c41a004.js",
+      "sha256": "085e18cfe87bac824e72234394a98b45e08eea4fb6fd23590f94b170c3416a76",
+      "minifiedSha256": "325c41a00487c30feec79c3645203bd410feef5d5f22d3c5513e4d9d61fe97e8",
       "bytes": 51392,
-      "brBytes": 14136,
+      "brBytes": 14125,
       "gzipBytes": 15875,
       "budget": 71680,
       "withinBudget": true,
-      "cspHash": "'sha256-fTPL7ONu6IUIJXTnV3b1ItL6Fitc8Wt6vK8MOKJJT30='"
+      "cspHash": "'sha256-MlxBoASHww/ux5w2RSA71BD+711fItPFUT5NnWH+l+g='"
     },
     "shellBrowserJs": {
       "source": "src/core.js#HOME_JS+BROWSER_JS",
       "minified": "cynthia-browser.min.js",
-      "hashed": "cynthia-browser.c5e3e2ec72.js",
-      "sha256": "ae66c972f183117e0f7920bacede390975160f6309bd5fdcb9e886482d86a880",
-      "minifiedSha256": "c5e3e2ec72ae6f79296104234c0782452baecd8fce5490b21d1073c4654e4412",
-      "bytes": 505696,
-      "brBytes": 121706,
-      "gzipBytes": 153283,
+      "hashed": "cynthia-browser.75060f70d8.js",
+      "sha256": "f2cda277354de5a35b5030b99e97c1cf1aa2643003aaf4c7793a8526d7cc9324",
+      "minifiedSha256": "75060f70d8cfdeff0ecb4389338a9d9540afc2c986879a54dd507e7940074c7a",
+      "bytes": 505626,
+      "brBytes": 121655,
+      "gzipBytes": 153247,
       "budget": 573440,
       "withinBudget": true,
-      "cspHash": "'sha256-xePi7HKub3kpYQQjTAeCRSuuzY/OVJCyHRBzxGVORBI='"
+      "cspHash": "'sha256-dQYPcNjP3v8Oy0OJM4qdlUCvwsmGh5pU3VB+eUAHTHo='"
     },
     "runtimeJs": {
       "source": "src/core.js#RUNTIME_JS",
@@ -103,5 +103,5 @@
     "toolbarJs": true
   },
   "version": "6.0.0",
-  "revision": "7a420bf3"
+  "revision": "ea31cae2"
 }

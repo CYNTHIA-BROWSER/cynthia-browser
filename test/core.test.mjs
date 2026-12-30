@@ -1541,7 +1541,7 @@ test('v6 shell references external cached assets, supports ETag/304 and edge cac
   assert.match(html, /\/assets\/cynthia-v6\.[0-9a-f]+\.css\?v=6\.0\.0-/);
   assert.match(html, /\/assets\/cynthia-v6\.[0-9a-f]+\.js\?v=6\.0\.0-/);
   assert.match(html, /rel="preload"/);
-  assert.match(res.headers.get('cache-control') || '', /public, max-age=30/);
+  assert.match(res.headers.get('cache-control') || '', /no-store/);
   const etag = res.headers.get('etag');
   assert.ok(etag && etag.startsWith('"'));
   const notModified = await handleRequest(
