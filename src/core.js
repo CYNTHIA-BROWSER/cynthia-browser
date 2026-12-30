@@ -3395,6 +3395,148 @@ function proxyCacheStore(key, status, statusText, headers, bodyText) {
   return entry;
 }
 
+function googleSignInContinuation(target) {
+  let cont = 'https://www.youtube.com/';
+  try {
+    const raw = target.searchParams.get('continue') || target.searchParams.get('continueUrl') || '';
+    if (/^https?:\/\//i.test(raw)) {
+      const parsed = new URL(raw);
+      if (!/(^|\.)accounts\.google\.com$/i.test(parsed.hostname) && !/(^|\.)accounts\.youtube\.com$/i.test(parsed.hostname)) {
+        cont = parsed.href;
+      }
+    }
+  } catch {
+    /* keep default */
+  }
+  return cont;
+}
+
+function isGoogleSignInNavigation(target, request, method, destHeader) {
+  if (method !== 'GET') return false;
+  if (target.hostname.toLowerCase() !== 'accounts.google.com') return false;
+  const navDest = destHeader === '' || destHeader === 'document' || destHeader === 'iframe' || destHeader === 'frame';
+  if (!navDest) return false;
+  const accept = (request.headers.get('accept') || '').toLowerCase();
+  if (accept && !accept.includes('text/html') && !accept.includes('*/*')) return false;
+  return /^\/(?:v3\/signin|ServiceLogin|signin|AccountChooser|AddSession|accounts\/ServiceLogin|accounts\/SetSID|o\/oauth2|logincallback)(?:\/|$)/i.test(target.pathname);
+}
+
+function googleSignInBridgeHtml(target) {
+  const cont = googleSignInContinuation(target);
+  const contJson = JSON.stringify(cont).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+  const directLogin = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=' + encodeURIComponent('https://www.youtube.com/') + '&hl=en';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Continue with Google · Cynthia Browser</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef1ff;background:radial-gradient(1200px 700px at 15% -10%,rgba(124,112,255,.24),transparent 58%),radial-gradient(900px 620px at 110% 110%,rgba(90,180,255,.14),transparent 60%),#05060d;display:grid;place-items:center;padding:22px}
+.card{width:min(480px,100%);border:1px solid rgba(170,180,255,.16);border-radius:24px;background:linear-gradient(160deg,rgba(22,25,48,.88),rgba(9,11,22,.92));box-shadow:0 30px 90px -35px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.07);padding:28px 27px 24px;backdrop-filter:blur(18px)}
+.badge{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:999px;border:1px solid rgba(124,112,255,.32);background:rgba(124,112,255,.12);color:#c9c3ff;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.gmark{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);margin:16px 0 12px}
+h1{margin:0 0 8px;font-size:25px;line-height:1.15;letter-spacing:-.02em}
+p{margin:0;color:#9da6c6;font-size:13px;line-height:1.6}
+.steps{margin:16px 0 0;padding:13px 14px 13px 30px;border-radius:15px;border:1px solid rgba(170,180,255,.12);background:rgba(255,255,255,.035);color:#b7c0de;font-size:12px;line-height:1.7}
+.actions{display:flex;flex-direction:column;gap:9px;margin-top:18px}
+button,a.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;padding:0 16px;border-radius:13px;border:1px solid rgba(170,180,255,.2);background:rgba(255,255,255,.055);color:#eef1ff;font:650 13px/1.2 inherit;cursor:pointer;text-decoration:none;transition:transform .16s,border-color .16s,background .16s}
+button:hover,a.btn:hover{transform:translateY(-1px);border-color:rgba(170,180,255,.4);background:rgba(255,255,255,.085)}
+button.primary,a.btn.primary{border-color:transparent;background:linear-gradient(135deg,#8f86ff,#6e7dff);color:#fff;box-shadow:0 16px 34px -18px rgba(124,112,255,.9)}
+button.primary:hover,a.btn.primary:hover{background:linear-gradient(135deg,#9c94ff,#7887ff)}
+button.ghost{background:transparent;color:#c4cbe6}
+.status{margin-top:12px;font-size:11.5px;color:#a7b0cc;line-height:1.5;min-height:18px}
+.status.ok{color:#8ef0b8}.status.bad{color:#ffb3c2}
+.ext{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:16px;padding:10px 12px;border-radius:12px;border:1px solid rgba(170,180,255,.12);background:rgba(255,255,255,.03);font-size:11px;color:#9da6c6}
+.ext strong{font-weight:650;color:#dfe4ff}
+.install{margin-top:14px;padding:14px;border-radius:15px;border:1px solid rgba(255,196,84,.22);background:rgba(255,196,84,.06);font-size:11.5px;line-height:1.65;color:#c9d0e8}
+.install strong{display:block;color:#ffe0a3;font-size:12px;margin-bottom:4px}
+.install ol{margin:8px 0 12px;padding-left:18px}
+.install li{margin:3px 0}
+.install .row{display:flex;gap:8px;flex-wrap:wrap}
+.install .row>*{flex:1;min-width:150px}
+.foot{margin-top:14px;font-size:10px;line-height:1.55;color:#7b84a3;text-align:center}
+@media (max-width:420px){.card{padding:22px 18px}.actions{gap:8px}}
+</style></head><body>
+<main class="card">
+<span class="badge">Cynthia Browser · Google</span>
+<div class="gmark"><svg width="22" height="22" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 18.9 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.6 5.1C9.6 39.7 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.1-4.1 5.4l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg></div>
+<h1>Sign in with Google</h1>
+<p>Google blocks password sign-in inside proxy pages. Cynthia's companion extension opens Google's real sign-in page, then mirrors your session into Cynthia so Gmail, YouTube, Drive and Google stay signed in through the proxy.</p>
+<ol class="steps">
+<li>Sign in with any Google account in the tab that opens.</li>
+<li>Keep this page open while your session syncs.</li>
+<li>You'll be sent straight to your Google site through Cynthia.</li>
+</ol>
+<div class="actions">
+<button type="button" class="primary" id="g-go">Continue with Google</button>
+<button type="button" class="ghost" id="g-sync">I already signed in · Sync now</button>
+<a class="btn" id="g-continue" href="#" hidden>Open signed-in page</a>
+</div>
+<div class="status" id="g-msg" role="status" aria-live="polite"></div>
+<div class="ext"><span><strong>Companion extension</strong><br><span id="g-status">Not detected</span></span><span id="g-dot" aria-hidden="true">●</span></div>
+<div class="install" id="g-install" hidden>
+<strong>One-time setup</strong>
+Install the free Cynthia Companion extension in Chrome or Edge:
+<ol>
+<li>Download and unzip the extension archive.</li>
+<li>Open <code>chrome://extensions</code> and turn on Developer mode.</li>
+<li>Click <strong>Load unpacked</strong> and select the unzipped folder.</li>
+<li>Come back here and press <strong>Check extension</strong>.</li>
+</ol>
+<div class="row"><a class="btn primary" href="/extension/cynthia-browser-opener.zip" download>Download extension (.zip)</a><a class="btn" href="/extension/README.md" target="_blank" rel="noopener">Setup guide</a></div>
+<div class="row" style="margin-top:8px"><a class="btn ghost" href="${escapeAttr(directLogin)}" target="_blank" rel="noopener">Open Google sign-in tab manually</a><button type="button" class="ghost" id="g-check">Check extension</button></div>
+</div>
+<p class="foot">Your Google password is only ever typed on Google's own sign-in page. Cynthia never sees it.</p>
+</main>
+<script>
+(function(){
+var CONTINUE=${contJson};
+var needsYoutube=/^https?:\\/\\/(?:[^\\/]*\\.)?youtube\\.com(?:\\/|$)/i.test(CONTINUE);
+var extReady=false,status=null,waiting=false,userSync=false,baselineAt=0,timer=null,done=false;
+var msgEl=document.getElementById('g-msg'),stEl=document.getElementById('g-status'),dotEl=document.getElementById('g-dot'),installEl=document.getElementById('g-install'),goEl=document.getElementById('g-go'),syncEl=document.getElementById('g-sync'),contEl=document.getElementById('g-continue');
+function proxied(u){return '/p/'+(/^https?:\\/\\//i.test(u)?u:'https://www.youtube.com/');}
+function post(t){try{window.postMessage({source:'cynthia-page',type:t},'*');}catch(e){}}
+function setMsg(t,cls){if(!msgEl)return;msgEl.textContent=t||'';msgEl.className='status'+(cls?' '+cls:'');}
+function sessionReady(s){if(!s)return false;return needsYoutube?!!s.youtubeLoggedIn:!!s.googleLoggedIn;}
+function render(){
+ if(stEl)stEl.textContent=extReady?'Connected — ready to sync':'Not detected';
+ if(dotEl){dotEl.style.color=extReady?'#6ee7a8':'#ff8fa3';}
+ if(installEl)installEl.hidden=extReady;
+ if(goEl)goEl.textContent=extReady?(status&&sessionReady(status)?'Use another Google account':'Continue with Google'):'Set up Google sign-in';
+ if(contEl)contEl.hidden=!(extReady&&status&&sessionReady(status));
+ if(installEl&&installEl.hidden&&!waiting)setMsg(status&&sessionReady(status)?'A Google session is already connected. Click Open signed-in page to continue.':'Companion extension connected. Choose Continue with Google to sign in.','ok');
+}
+function redirect(){if(done)return;done=true;setMsg('Google account connected. Opening…','ok');setTimeout(function(){location.href=proxied(CONTINUE);},450);}
+contEl&&contEl.addEventListener('click',function(e){e.preventDefault();redirect();});
+goEl&&goEl.addEventListener('click',function(){
+ if(extReady){waiting=true;userSync=false;baselineAt=Date.now();setMsg('Opening Google sign-in in a new tab…');post('google-login');startPoll();}
+ else{installEl&&(installEl.hidden=false);setMsg('Install the companion extension to connect your Google account.','bad');}
+});
+syncEl&&syncEl.addEventListener('click',function(){userSync=true;waiting=false;setMsg('Checking your Google session…');post('google-sync');});
+var checkEl=document.getElementById('g-check');checkEl&&checkEl.addEventListener('click',function(){post('ping');setMsg('Checking for the extension…');});
+function startPoll(){if(timer)return;timer=setInterval(function(){post('google-sync');},1400);setTimeout(function(){if(timer){clearInterval(timer);timer=null;}},180000);}
+window.addEventListener('message',function(e){
+ var d=e.data;if(!d||d.source!=='cynthia-extension')return;
+ if(d.type==='ready'){extReady=true;render();post('google-status');}
+ else if(d.type==='google-login-opened'&&d.ok){setMsg('Google sign-in opened in a new tab. Finish signing in there — this page will continue automatically.');}
+ else if(d.type==='google-status'||d.type==='google-sync-result'||d.type==='google-synced'){
+   if(d.status)status=d.status;render();
+   if(userSync&&d.type==='google-sync-result'){
+     userSync=false;
+     if(sessionReady(status)){redirect();}
+     else{setMsg('No Google session found yet. Sign in with Google first, then press Sync now.','bad');}
+     return;
+   }
+   if(waiting&&sessionReady(status)&&status.changedAt&&status.changedAt>=baselineAt){waiting=false;redirect();}
+   else if(waiting&&d.type==='google-synced'&&d.fresh&&sessionReady(status)){waiting=false;redirect();}
+ }
+});
+post('ping');post('google-status');
+var tries=0;var pingIv=setInterval(function(){tries++;if(extReady||tries>10){clearInterval(pingIv);return;}post('ping');},350);
+})();
+</script>
+</body></html>`;
+}
+
 async function handleProxy(request, url, targetUrl, options) {
   const { runtime } = options;
   if (isBlockedTarget(targetUrl)) {
@@ -3458,6 +3600,19 @@ async function handleProxy(request, url, targetUrl, options) {
   const textOnly = options.textOnly === true;
   const destHeader = (request.headers.get('sec-fetch-dest') || '').toLowerCase();
   const inFrame = destHeader === 'iframe' || destHeader === 'frame' || destHeader === 'embed' || destHeader === 'object';
+  if (isGoogleSignInNavigation(target, request, method, destHeader)) {
+    return new Response(googleSignInBridgeHtml(target), {
+      status: 200,
+      statusText: 'OK',
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-cynthia-google': 'bridge',
+        'content-security-policy':
+          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self' blob: data:; form-action 'self'; base-uri 'none'",
+      },
+    });
+  }
   const youtubeVideo = await handleYouTubeVideoRequest(request, url, target, {
     cookiePrefix,
     textOnly,
@@ -8382,6 +8537,7 @@ function openMenu(){
   html+=menuRow('direct','↗','Open direct',{sub:'Not proxied — reveals your IP',disabled:!target});
   html+='</div>';
   html+='<div class="bmenu-section">';
+  html+=menuRow('google','G','Google account',{sub:'Sign in to Google, YouTube, Gmail through Cynthia'});
   html+=menuRow('new-private','◐','New private tab',{kbd:'Ctrl ⇧ N'});
   html+=menuRow('history','◷','History',{kbd:'Ctrl H'});
   html+=menuRow('theme','⚙','Settings');
@@ -8484,6 +8640,7 @@ function menuAction(act,idx,btn){
   var tab=activeTab(),target=tab?targetUrl(tab.url):'';
   if(typeof v7MenuAction==='function'&&v7MenuAction(act,idx,btn,tab,target))return;
   if(act==='find')openFind();
+  else if(act==='google')openGoogleSignIn();
   else if(act==='focus')toggleFocus();
   else if(act==='duplicate')duplicateTab(tab);
   else if(act==='pin')togglePin(tab);
@@ -11457,6 +11614,7 @@ function openAccountModal(mode,notice){
   var cur=cCurrentAccount();if(cur){openProfileModal();return;}
   mode=mode==='signin'?'signin':'create';
   var html='<div class="c-acct-tabs"><button type="button" class="c-acct-tab'+(mode==='signin'?' active':'')+'" data-auth-tab="signin">Sign in</button><button type="button" class="c-acct-tab'+(mode==='create'?' active':'')+'" data-auth-tab="create">Create account</button><button type="button" class="c-acct-tab" data-auth-tab="recover">Recover</button></div>';
+  html+='<button type="button" class="c-acct-btn" id="c-auth-google" style="margin-top:10px">Sign in with Google</button><div class="b-m-note" style="margin:8px 0 2px;line-height:1.55;text-align:center">For Gmail, YouTube, Drive and Google through Cynthia — no Cynthia account needed.</div>';
   html+='<p class="b-m-note" style="margin:10px 0 12px;line-height:1.55">No email needed - just pick a username and password. Your Cynthia account works on every device you sign in from.</p>';
   if(notice)html+='<div class="b-m-note" style="margin-bottom:8px;color:#a9e8c4">'+esc(notice)+'</div>';
   html+='<form id="c-auth-form" style="display:flex;flex-direction:column;gap:9px" autocomplete="off">';
@@ -11478,6 +11636,8 @@ function openAccountModal(mode,notice){
     var errEl=body.querySelector('#c-auth-err');
     var submitBtn=body.querySelector('#c-auth-submit');
     var handleTouched=false;
+    var gbtn=body.querySelector('#c-auth-google');
+    if(gbtn)gbtn.addEventListener('click',function(){closeShellModal();openGoogleSignIn();});
     function showErr(m){if(errEl)errEl.textContent=m||'';}
     function setMode(m){
       tab=m;
@@ -12101,6 +12261,41 @@ function cFitLanding(){
   if(cos.scrollHeight>cos.clientHeight+1)cos.classList.add('c-tight');
   if(cos.scrollHeight>cos.clientHeight+1)cos.classList.add('c-tighter');
 }
+var cGoogleExtReady=false;var cGoogleStatus=null;
+window.addEventListener('message',function(e){
+  var d=e.data;if(!d||d.source!=='cynthia-extension')return;
+  if(d.type==='ready'){cGoogleExtReady=true;return;}
+  if(d.type==='google-status'||d.type==='google-sync-result'||d.type==='google-synced'){
+    if(d.status)cGoogleStatus=d.status;
+    if(d.type==='google-synced'&&d.fresh&&d.status&&d.status.loggedIn){try{cToast('Google session synced into Cynthia');}catch(err){}}
+  }
+});
+function cGooglePing(){try{window.postMessage({source:'cynthia-page',type:'ping'},'*');}catch(e){}}
+function openGoogleSignIn(){
+  cGooglePing();
+  setTimeout(function(){
+    if(cGoogleExtReady){
+      try{window.postMessage({source:'cynthia-page',type:'google-login'},'*');}catch(e){}
+      cToast('Opening Google sign-in in a new tab');
+      return;
+    }
+    var loginUrl='https://accounts.google.com/ServiceLogin?service=youtube&continue='+encodeURIComponent('https://www.youtube.com/')+'&hl=en';
+    var html='<div class="b-m-note" style="line-height:1.65">Google blocks password sign-in inside proxy pages. Install the free <b>Cynthia Companion</b> extension once: it opens the real Google sign-in page in a tab and mirrors your Google/YouTube session into Cynthia. Your password is only ever typed on the real Google page.</div>';
+    html+='<div class="b-m-note" style="margin-top:9px;line-height:1.7"><b>One-time setup</b><br>1. Download and unzip the extension.<br>2. Open <b>chrome://extensions</b>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and select the unzipped folder.<br>3. Reload this page, then press Google again.</div>';
+    html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><a class="b-m-btn primary" href="/extension/cynthia-browser-opener.zip" download style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center">Download extension (.zip)</a><button type="button" class="b-m-btn" id="c-google-ext-check">I installed it — check again</button></div>';
+    html+='<div style="margin-top:10px"><a class="btn small" href="'+esc(loginUrl)+'" target="_blank" rel="noopener">Open Google sign-in tab manually</a></div>';
+    openShellModal({eyebrow:'Google account',title:'Sign in with Google',sub:'Use any Google account in Cynthia for Gmail, YouTube, Drive and Google.',narrow:true,body:html,onMount:function(body){
+      var chk=body.querySelector('#c-google-ext-check');
+      if(chk)chk.addEventListener('click',function(){
+        cGooglePing();
+        setTimeout(function(){
+          if(cGoogleExtReady){closeShellModal();openGoogleSignIn();}
+          else cToast('Extension not detected yet — reload this page after loading it');
+        },450);
+      });
+    }});
+  },80);
+}
 function cBindNav(){
   function byId(id){return document.getElementById(id);}
   var brand=byId('c-home-brand');
@@ -12110,6 +12305,7 @@ function cBindNav(){
   });
   var ver=byId('c-brand-ver');if(ver)ver.addEventListener('click',function(e){e.stopPropagation();openChangelog();});
   var sign=byId('c-signin');if(sign)sign.addEventListener('click',function(){if(cCurrentAccount())openProfileModal();else openAccountModal('signin');});
+  var gsign=byId('c-google-signin');if(gsign)gsign.addEventListener('click',openGoogleSignIn);
   var theme=byId('c-theme');if(theme)theme.addEventListener('click',function(){
     var cur='dark';try{cur=localStorage.getItem('px_theme')||'dark';}catch(e){}
     var next=cur==='dark'?'light':'dark';
@@ -16856,6 +17052,7 @@ function renderHome({ runtime }) {
               <button type="button" class="c-nav-pill" id="c-nav-help">Help</button>
               <button type="button" class="c-nav-pill" id="c-nav-feedback">Feedback</button>
             </div>
+            <button type="button" class="c-nav-pill" id="c-google-signin" title="Sign in with any Google account">Google</button>
             <button type="button" class="c-nav-pill c-signin" id="c-signin">Sign in</button>
             <div class="c-nav-icons">
               <button type="button" class="c-icon-btn" id="c-theme" title="Toggle light / dark" aria-label="Toggle light or dark theme">${uiIcon('moon')}</button>
@@ -17468,17 +17665,34 @@ function renderToolsPage({ runtime, origin, features }) {
   const bookmarklet = `javascript:void(window.open('${origin}/p/'+encodeURIComponent(location.href),'_blank'))`;
   const extManifest = `{
   "manifest_version": 3,
-  "name": "Open in Cynthia Browser",
-  "version": "1.0.0",
-  "description": "Open the current tab through Cynthia Browser.",
+  "name": "Cynthia Browser Companion",
+  "version": "1.1.0",
+  "description": "Open tabs through Cynthia Browser and keep your Google sign-in synced inside Cynthia's proxy.",
   "action": { "default_title": "Open in Cynthia Browser" },
   "background": { "service_worker": "background.js" },
-  "permissions": ["activeTab"]
+  "permissions": ["activeTab", "cookies", "storage"],
+  "host_permissions": [
+    "https://*.google.com/*",
+    "https://*.youtube.com/*",
+    "https://cynthia-browser.pages.dev/*",
+    "https://cynthia-browser.crookshanksgamingyt.workers.dev/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://cynthia-browser.pages.dev/*",
+        "https://cynthia-browser.crookshanksgamingyt.workers.dev/*"
+      ],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
 }`;
-  const extBackground = `chrome.action.onClicked.addListener((tab) => {
-  if (!tab.url || !/^https?:/i.test(tab.url)) return;
-  chrome.tabs.create({ url: "${origin}/p/" + encodeURIComponent(tab.url) });
-});`;
+  const extBackground = `// Cynthia Browser Companion:
+// - action click opens the current tab through Cynthia Browser
+// - Google sign-in opens on Google's real page, then the extension mirrors
+//   Google/YouTube session cookies into Cynthia's proxy cookie buckets.
+// Files: manifest.json, background.js, bridge.js, README.md`;
   const apiItems = [
     ['GET', '/api/search?q=…&engine=bing&vertical=web', 'JSON results; verticals: web, images, news, videos; engines: bing, wiby, wikipedia, duckduckgo, brave.'],
     ['GET', '/api/egress', 'The proxy’s current outbound IP address.'],
@@ -17511,8 +17725,8 @@ ${renderTopbar({ runtime, active: 'tools' })}
       <pre class="codeblock">${escapeHtml(bookmarklet)}</pre>
     </section>
     <section class="tool-card">
-      <h2>🧩 Tiny browser extension</h2>
-      <p>Download the zip, unzip it, and load it as an unpacked extension (<code>chrome://extensions</code> → Developer mode → Load unpacked). One toolbar button opens the current tab through Cynthia Browser.</p>
+      <h2>🧩 Cynthia Companion extension</h2>
+      <p>Download the zip, unzip it, and load it as an unpacked extension (<code>chrome://extensions</code> → Developer mode → Load unpacked). One toolbar button opens the current tab through Cynthia Browser, and the extension lets you sign into any Google account inside Cynthia — Gmail, YouTube, Drive and Google stay signed in through the proxy. Cookies stay in your browser and are only mirrored between Google and Cynthia's proxy origin.</p>
       <div class="tool-row"><a class="btn primary small" href="/extension/cynthia-browser-opener.zip" download>Download extension (.zip)</a><a class="btn small" href="/extension/README.md" target="_blank" rel="noopener">Read me</a></div>
       <details class="tool-details"><summary>manifest.json</summary><pre class="codeblock">${escapeHtml(extManifest)}</pre></details>
       <details class="tool-details"><summary>background.js</summary><pre class="codeblock">${escapeHtml(extBackground)}</pre></details>

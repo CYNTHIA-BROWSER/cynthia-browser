@@ -1,9 +1,33 @@
 {
   "manifest_version": 3,
-  "name": "Open in Cynthia Browser",
-  "version": "1.0.0",
-  "description": "Open the current tab through Cynthia Browser.",
+  "name": "Cynthia Browser Companion",
+  "version": "1.1.0",
+  "description": "Open tabs through Cynthia Browser and keep your Google sign-in synced inside Cynthia's proxy.",
   "action": { "default_title": "Open in Cynthia Browser" },
   "background": { "service_worker": "background.js" },
-  "permissions": ["activeTab"]
+  "permissions": ["activeTab", "cookies", "storage"],
+  "host_permissions": [
+    "https://*.google.com/*",
+    "https://*.youtube.com/*",
+    "https://cynthia-browser.pages.dev/*",
+    "https://cynthia-browser.crookshanksgamingyt.workers.dev/*",
+    "https://localhost/*",
+    "http://localhost/*",
+    "https://127.0.0.1/*",
+    "http://127.0.0.1/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://cynthia-browser.pages.dev/*",
+        "https://cynthia-browser.crookshanksgamingyt.workers.dev/*",
+        "https://localhost/*",
+        "http://localhost/*",
+        "https://127.0.0.1/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
 }
