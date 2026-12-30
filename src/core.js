@@ -1546,7 +1546,7 @@ function proxAttr(name,v,block){
   }catch(e){}
   var EP=Element.prototype,_sa=EP.setAttribute;
   if(_sa){EP.setAttribute=function(n,v){
-    try{var l=String(n).toLowerCase();if(l==="srcdoc"){v=rwFrag(v,true);}else if(l==="style"||l==="srcset"||l==="imagesrcset"||l==="data-srcset"||l==="src"||l==="href"||l==="poster"||l==="data"||l==="background"||l==="action"||l==="formaction"||l==="data-src"||l==="data-href"||l==="data-original"||l==="xlink:href"){v=proxAttr(l,v,true);}}catch(e){}
+    try{var l=String(n).toLowerCase();if(this&&this.getAttribute&&this.getAttribute("data-proxy-direct")!=null&&(l==="src"||l==="href"||l==="poster")){return _sa.call(this,n,v);}if(l==="srcdoc"){v=rwFrag(v,true);}else if(l==="style"||l==="srcset"||l==="imagesrcset"||l==="data-srcset"||l==="src"||l==="href"||l==="poster"||l==="data"||l==="background"||l==="action"||l==="formaction"||l==="data-src"||l==="data-href"||l==="data-original"||l==="xlink:href"){v=proxAttr(l,v,true);}}catch(e){}
     return _sa.call(this,n,v);
   };}
   function patchProp(win,ctor,prop,attr){
@@ -1554,7 +1554,7 @@ function proxAttr(name,v,block){
       var C=win[ctor];if(!C||!C.prototype)return;
       var d=Object.getOwnPropertyDescriptor(C.prototype,prop);if(!d||!d.set)return;
       Object.defineProperty(C.prototype,prop,{configurable:true,enumerable:!!d.enumerable,get:d.get,set:function(v){
-        try{v=proxAttr(attr||prop,v,true);}catch(e){}
+        try{if(!(this&&this.getAttribute&&this.getAttribute("data-proxy-direct")!=null))v=proxAttr(attr||prop,v,true);}catch(e){}
         return d.set.call(this,v);
       }});
     }catch(e){}
@@ -2139,22 +2139,29 @@ function getProxyRuntimeAsset() {
 const PROXY_CSP =
   "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' blob: data:; frame-src 'self' blob: data:; worker-src 'self' blob:; object-src 'self'; form-action 'self'; base-uri 'self'";
 
-function proxyCspFor(url, extraMediaOrigins = []) {
+function proxyCspFor(url, extraMediaOrigins = [], extraFrameOrigins = []) {
   const wsOrigin = (url.protocol === 'https:' ? 'wss://' : 'ws://') + url.host;
   let csp = PROXY_CSP.replace("connect-src 'self' blob: data:", "connect-src 'self' blob: data: " + wsOrigin);
+  const cleanOrigins = (list) => [...new Set((Array.isArray(list) ? list : []).map((o) => {
+    try {
+      const u = new URL(o);
+      return u.protocol === 'https:' || u.protocol === 'http:' ? u.origin : '';
+    } catch {
+      return '';
+    }
+  }).filter(Boolean))].join(' ');
   if (Array.isArray(extraMediaOrigins) && extraMediaOrigins.length) {
-    const origins = [...new Set(extraMediaOrigins.map((o) => {
-      try {
-        const u = new URL(o);
-        return u.protocol === 'https:' || u.protocol === 'http:' ? u.origin : '';
-      } catch {
-        return '';
-      }
-    }).filter(Boolean))].join(' ');
+    const origins = cleanOrigins(extraMediaOrigins);
     if (origins) {
       csp = csp
         .replace("img-src 'self' data: blob:;", "img-src 'self' data: blob: " + origins + ";")
         .replace("media-src 'self' data: blob:;", "media-src 'self' data: blob: " + origins + ";");
+    }
+  }
+  if (Array.isArray(extraFrameOrigins) && extraFrameOrigins.length) {
+    const origins = cleanOrigins(extraFrameOrigins);
+    if (origins) {
+      csp = csp.replace("frame-src 'self' blob: data:;", "frame-src 'self' blob: data: " + origins + ";");
     }
   }
   return csp;
@@ -2508,13 +2515,63 @@ function ytInlineJson(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 }
 
-function buildYouTubePlayerHtml(target, videoId, info, startAt, embedded, relayBase = '') {
+const ytMetaCache = new Map();
+const YT_RELAY_BASES = [
+  'https://cynthia-proxy-oregon.onrender.com',
+  'https://cynthia-proxy-virginia.onrender.com',
+  'https://cynthia-proxy-ohio.onrender.com',
+  'https://cynthia-browser.crookshanksgamingyt.workers.dev',
+];
+const YT_META_RELAY_BASES = [
+  'https://cynthia-browser.crookshanksgamingyt.workers.dev',
+  'https://cynthia-proxy-oregon.onrender.com',
+  'https://cynthia-proxy-virginia.onrender.com',
+  'https://cynthia-proxy-ohio.onrender.com',
+];
+
+async function fetchYouTubeOEmbed(videoId, skipOrigin = '') {
+  const cached = ytMetaCache.get(videoId);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.data;
+  const endpoint = 'https://www.youtube.com/oembed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + videoId) + '&format=json';
+  const urls = [endpoint];
+  for (const base of YT_META_RELAY_BASES) {
+    if (base === skipOrigin) continue;
+    urls.push(String(base).replace(/\/$/, '') + '/p/' + endpoint);
+  }
+  for (const target of urls) {
+    try {
+      const res = await fetchWithTimeout(target, {
+        headers: { accept: 'application/json', 'user-agent': DEFAULT_UA },
+      }, 8000);
+      if (!res.ok) continue;
+      const ct = String(res.headers.get('content-type') || '');
+      if (!/json/i.test(ct)) continue;
+      const data = await res.json();
+      if (!data || !data.title) continue;
+      const meta = {
+        title: String(data.title || ''),
+        author: String(data.author_name || 'YouTube'),
+        thumbnail: String(data.thumbnail_url || ''),
+      };
+      if (ytMetaCache.size >= 200) ytMetaCache.clear();
+      ytMetaCache.set(videoId, { at: Date.now(), data: meta });
+      return meta;
+    } catch {
+      /* try the next endpoint */
+    }
+  }
+  return null;
+}
+
+function buildYouTubePlayerHtml(target, videoId, info, startAt, embedded, relayBase = '', meta = null) {
   const vd = (info && info.data && info.data.videoDetails) || {};
   const stream = info && info.stream;
-  const title = String(vd.title || ('YouTube video ' + videoId));
-  const author = String(vd.author || 'YouTube');
+  const embedFallback = !stream;
+  const title = String(vd.title || (meta && meta.title) || ('YouTube video ' + videoId));
+  const author = String(vd.author || (meta && meta.author) || 'YouTube');
   const views = formatYouTubeViews(vd.viewCount);
-  const duration = formatYouTubeDuration(vd.lengthSeconds);
+  const lengthSeconds = Number(vd.lengthSeconds) || 0;
+  const duration = lengthSeconds > 0 ? formatYouTubeDuration(lengthSeconds) : '';
   const desc = String(vd.shortDescription || '').replace(/\r/g, '').trim();
   const mf = (info && info.data && info.data.microformat && info.data.microformat.playerMicroformatRenderer) || {};
   const date = mf.publishDate ? String(mf.publishDate).slice(0, 10) : '';
@@ -2525,15 +2582,16 @@ function buildYouTubePlayerHtml(target, videoId, info, startAt, embedded, relayB
       poster = { url: String(t.url), width: Number(t.width) || 0 };
     }
   }
-  const posterUrl = poster ? poster.url : `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  const posterUrl = poster ? poster.url : (meta && meta.thumbnail) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
   const proxyPrefix = relayBase ? String(relayBase).replace(/\/$/, '') + '/p/' : '/p/';
   const streamSrc = stream ? proxyPrefix + stream.url : '';
   const posterSrc = proxyPrefix + posterUrl;
+  const embedUrl = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?rel=0&playsinline=1${startAt > 0 ? '&start=' + Math.floor(startAt) : ''}`;
   const avatar = author.trim().slice(0, 1).toUpperCase() || 'Y';
   const metaParts = [views, duration ? 'Length ' + duration : '', date].filter(Boolean).join(' · ');
   const playerBlock = stream
-    ? `<div class="yt-frame"><video id="yt-video" controls playsinline preload="metadata"></video></div><div id="yt-fallback" class="yt-err" hidden>Playback was interrupted. <button type="button" id="yt-reload">Reload player</button> to fetch a fresh stream.</div>`
-    : `<div class="yt-frame"><div class="yt-empty">${escapeHtml(String((info && info.reason) || 'Video unavailable'))}</div></div>`;
+    ? `<div class="yt-frame"><video id="yt-video" data-proxy-direct="1" controls playsinline preload="metadata"></video></div><div id="yt-fallback" class="yt-err" hidden>Playback was interrupted. <button type="button" id="yt-reload">Reload player</button> to fetch a fresh stream.</div>`
+    : `<div class="yt-frame yt-embed-frame"><iframe id="yt-embed" data-proxy-direct="1" title="${escapeAttr(title)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
   const descBlock = desc
     ? `<div class="yt-desc">${escapeHtml(desc.slice(0, 4000))}</div>`
     : '';
@@ -2542,7 +2600,7 @@ function buildYouTubePlayerHtml(target, videoId, info, startAt, embedded, relayB
     : '';
   const playerScript = stream
     ? `(function(){var v=document.getElementById('yt-video');var r=document.getElementById('yt-reload');var f=document.getElementById('yt-fallback');if(r)r.addEventListener('click',function(){location.reload();});if(!v)return;v.addEventListener('error',function(){if(f)f.hidden=false;});var start=${Math.max(0, Number(startAt) || 0)};${startScript}v.poster=${ytInlineJson(posterSrc)};v.src=${ytInlineJson(streamSrc)};v.load();})();`
-    : `(function(){var r=document.getElementById('yt-reload');if(r)r.addEventListener('click',function(){location.reload();});})();`;
+    : `(function(){var e=document.getElementById('yt-embed');if(e)e.src=${ytInlineJson(embedUrl)};})();`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} - YouTube</title><style>
 :root{color-scheme:dark}
@@ -2556,7 +2614,7 @@ a{color:#8ab4f8;text-decoration:none}
 .yt-top small{color:#8b8b93;font-size:11px;margin-left:auto}
 .yt-shell{width:100%;max-width:1180px;margin:0 auto;padding:16px 18px 44px}
 .yt-frame{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:16px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08)}
-.yt-frame video{width:100%;height:100%;display:block;background:#000}
+.yt-frame video,.yt-frame iframe{width:100%;height:100%;display:block;background:#000;border:0}
 .yt-empty{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:20px;text-align:center;color:#9a9aa3;font-size:14px;background:#000}
 .yt-info{margin-top:16px}
 .yt-info h1{font-size:clamp(18px,2.4vw,24px);line-height:1.3;margin:0 0 12px;font-weight:700;letter-spacing:-.01em}
@@ -2580,7 +2638,7 @@ body.embed .yt-frame{width:100vw;height:100vh;aspect-ratio:auto;border-radius:0;
 <section class="yt-info"><h1>${escapeHtml(title)}</h1>
 <div class="yt-byline"><span class="yt-avatar">${escapeHtml(avatar)}</span><div class="yt-channel"><strong>${escapeHtml(author)}</strong><span>${escapeHtml(metaParts || 'YouTube')}</span></div></div>
 ${descBlock}</section>
-<p class="yt-note">Stream relayed through Cynthia Browser${stream ? ' · 360p progressive' : ''} · <a href="https://www.youtube.com/">YouTube home</a></p></main>
+<p class="yt-note">${stream ? `Stream relayed through Cynthia Browser · 360p progressive · <a href="https://www.youtube.com/">YouTube home</a>` : `Playing via YouTube embed · <a href="https://www.youtube.com/">YouTube home</a>`}</p></main>
 <script>${playerScript}</script>
 </body></html>`;
 }
@@ -2594,13 +2652,7 @@ async function handleYouTubeVideoRequest(request, url, target, options) {
   let info = await fetchYouTubePlayerInfo(videoId, '');
   let relayBase = '';
   if (!info) {
-    const relayCandidates = [
-      'https://cynthia-proxy-oregon.onrender.com',
-      'https://cynthia-proxy-virginia.onrender.com',
-      'https://cynthia-proxy-ohio.onrender.com',
-      'https://cynthia-browser.crookshanksgamingyt.workers.dev',
-    ];
-    for (const base of relayCandidates) {
+    for (const base of YT_RELAY_BASES) {
       if (base === url.origin) continue;
       const relayed = await fetchYouTubePlayerInfo(videoId, base);
       if (relayed) {
@@ -2610,11 +2662,15 @@ async function handleYouTubeVideoRequest(request, url, target, options) {
       }
     }
   }
-  if (!info) return null;
+  const useEmbed = !(info && info.stream);
+  let meta = null;
+  if (useEmbed) {
+    meta = await fetchYouTubeOEmbed(videoId, url.origin);
+  }
   const embedded = /^\/embed(?:\/|$)/i.test(target.pathname || '');
   const startRaw = target.searchParams.get('t') || target.searchParams.get('start') || target.searchParams.get('time_continue') || '';
   const startAt = parseYouTubeStart(startRaw);
-  const html = buildYouTubePlayerHtml(target, videoId, info, startAt, embedded, relayBase);
+  const html = buildYouTubePlayerHtml(target, videoId, info, startAt, embedded, relayBase, meta);
   const rewritten = rewriteHtml(html, target.href, {
     cookiePrefix: options.cookiePrefix || '',
     injectChrome: options.injectChrome !== false,
@@ -2629,9 +2685,14 @@ async function handleYouTubeVideoRequest(request, url, target, options) {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'private, no-store',
-      'content-security-policy': proxyCspFor(url, relayBase ? [relayBase] : []),
+      'content-security-policy': proxyCspFor(
+        url,
+        relayBase && !useEmbed ? [relayBase] : [],
+        useEmbed ? ['https://www.youtube.com', 'https://www.youtube-nocookie.com'] : []
+      ),
+      'referrer-policy': 'strict-origin-when-cross-origin',
       'x-proxied-by': 'Cynthia Browser',
-      'x-cynthia-shell': 'youtube-player' + (relayBase ? '-relay' : ''),
+      'x-cynthia-shell': useEmbed ? 'youtube-player-embed' : ('youtube-player' + (relayBase ? '-relay' : '')),
     },
   });
 }

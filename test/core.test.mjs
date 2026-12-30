@@ -197,6 +197,69 @@ test('YouTube player falls back to a relay route when the current egress is bloc
   }
 });
 
+test('YouTube player uses the direct embed fallback when cloud extraction is bot-checked', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://www.youtube.com/youtubei/v1/player') && init.method === 'POST') {
+      return new Response(JSON.stringify({
+        playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (u.startsWith('https://www.youtube.com/oembed?')) {
+      return new Response(JSON.stringify({ title: 'Bot Checked Video', author_name: 'Channel X' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    throw new TypeError('unexpected fetch: ' + url);
+  };
+  try {
+    const res = await handleRequest(
+      new Request('https://proxy.example/p/https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30', {
+        headers: { accept: 'text/html', 'user-agent': 'TestBrowser' },
+      }),
+      { runtime: 'Test' }
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-cynthia-shell'), 'youtube-player-embed');
+    assert.match(res.headers.get('content-security-policy') || '', /frame-src 'self' blob: data: https:\/\/www\.youtube\.com https:\/\/www\.youtube-nocookie\.com;/);
+    assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    const html = await res.text();
+    assert.match(html, /Bot Checked Video - YouTube/);
+    assert.match(html, /Channel X/);
+    assert.match(html, /id="yt-embed"/);
+    assert.match(html, /https:\/\/www\.youtube\.com\/embed\/dQw4w9WgXcQ\?rel=0\\u0026playsinline=1\\u0026start=30/);
+    assert.doesNotMatch(html, /id="yt-video"/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('YouTube video pages still render an embed fallback when metadata requests fail', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new TypeError('network unavailable');
+  };
+  try {
+    const res = await handleRequest(
+      new Request('https://proxy.example/p/https://youtu.be/M7lc1UVf-VE', {
+        headers: { accept: 'text/html' },
+      }),
+      { runtime: 'Test' }
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-cynthia-shell'), 'youtube-player-embed');
+    const html = await res.text();
+    assert.match(html, /YouTube video M7lc1UVf-VE - YouTube/);
+    assert.match(html, /id="yt-embed"/);
+    assert.match(html, /youtube\.com\/embed\/M7lc1UVf-VE/);
+    assert.doesNotMatch(html, /Length 0:00/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('isBlockedTarget blocks local and private addresses', () => {
   for (const url of [
     'http://localhost:3000/',
