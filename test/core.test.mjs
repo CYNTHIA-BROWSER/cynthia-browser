@@ -498,7 +498,7 @@ test('proxy forwards browser headers and normalizes Google source-path', async (
     assert.equal(captured.headers['x-same-domain'], '1');
     assert.equal(captured.headers['x-goog-ext-278367001-jspb'], '["GlifWebSignIn"]');
     assert.equal(captured.headers['sec-ch-ua'], '"Chromium";v="131"');
-    assert.equal(captured.headers['sec-fetch-site'], 'same-origin');
+    assert.equal(captured.headers['sec-fetch-site'], undefined);
     assert.equal(captured.headers['accept-encoding'], undefined);
   } finally {
     globalThis.fetch = originalFetch;

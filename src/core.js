@@ -3522,7 +3522,7 @@ async function handleProxy(request, url, targetUrl, options) {
   for (const [key, value] of request.headers) {
     const lower = key.toLowerCase();
     if (skipForwardHeaders.has(lower)) continue;
-    if (lower.startsWith('cf-') || lower.startsWith('proxy-') || lower.startsWith('x-cynthia') || lower.startsWith('x-proxied')) continue;
+    if (lower.startsWith('cf-') || lower.startsWith('sec-fetch-') || lower.startsWith('proxy-') || lower.startsWith('x-cynthia') || lower.startsWith('x-proxied')) continue;
     upstreamHeaders.set(key, value);
   }
 
