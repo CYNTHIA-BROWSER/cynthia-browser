@@ -462,6 +462,56 @@ test('YouTube player pages include comments UI and comments API handles disabled
   }
 });
 
+test('proxy forwards browser headers and normalizes Google source-path', async () => {
+  const originalFetch = globalThis.fetch;
+  let captured = null;
+  globalThis.fetch = async (url, init = {}) => {
+    captured = {
+      url: String(url),
+      method: init.method,
+      headers: init.headers ? Object.fromEntries(init.headers) : {},
+    };
+    return new Response(")]}'\n[]", { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const res = await handleRequest(
+      new Request(
+        'https://proxy.example/p/https://accounts.google.com/v3/signin/_/AccountsSignInUi/data/batchexecute?rpcids=MI613e&source-path=%2Fp%2Fhttps%3A%2F%2Faccounts.google.com%2Fv3%2Fsignin%2Fidentifier',
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded;charset=utf-8',
+            'x-same-domain': '1',
+            'x-goog-ext-278367001-jspb': '["GlifWebSignIn"]',
+            'sec-ch-ua': '"Chromium";v="131"',
+            'sec-fetch-site': 'same-origin',
+            'accept-encoding': 'gzip, deflate, br, zstd',
+          },
+          body: 'f.req=test',
+        }
+      ),
+      { runtime: 'Test' }
+    );
+    assert.equal(res.status, 200);
+    assert.ok(captured);
+    assert.match(captured.url, /source-path=%2Fv3%2Fsignin%2Fidentifier/);
+    assert.equal(captured.headers['x-same-domain'], '1');
+    assert.equal(captured.headers['x-goog-ext-278367001-jspb'], '["GlifWebSignIn"]');
+    assert.equal(captured.headers['sec-ch-ua'], '"Chromium";v="131"');
+    assert.equal(captured.headers['sec-fetch-site'], 'same-origin');
+    assert.equal(captured.headers['accept-encoding'], undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('cookie prefixes share auth cookies across Google-owned hosts without leaking elsewhere', () => {
+  assert.equal(cookiePrefixFor('https://accounts.google.com/'), cookiePrefixFor('https://www.google.com/'));
+  assert.equal(cookiePrefixFor('https://accounts.youtube.com/'), cookiePrefixFor('https://www.youtube.com/'));
+  assert.notEqual(cookiePrefixFor('https://accounts.google.com/'), cookiePrefixFor('https://example.com/'));
+  assert.notEqual(cookiePrefixFor('https://example.com/'), cookiePrefixFor('https://site-b.example/'));
+});
+
 test('isBlockedTarget blocks local and private addresses', () => {
   for (const url of [
     'http://localhost:3000/',

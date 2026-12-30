@@ -541,7 +541,10 @@ export function cookiePrefixFor(targetUrl) {
   } catch {
     host = 'invalid';
   }
-  return `__p_${fnv1a(host)}_`;
+  let bucket = host;
+  if (host === 'google.com' || host.endsWith('.google.com')) bucket = 'google.com';
+  else if (host === 'youtube.com' || host.endsWith('.youtube.com')) bucket = 'youtube.com';
+  return `__p_${fnv1a(bucket)}_`;
 }
 
 function buildUpstreamCookie(cookieHeader, prefix) {
@@ -1290,6 +1293,18 @@ function trackedAbs(a){
   if((h==="youtube.com"||h==="www.youtube.com")&&/^\\/(pagead|ptracking|api\\/stats\\/ads)/i.test(a.pathname))return true;
   return false;
 }
+function fixSourcePath(a){
+  try{
+    if(a.hostname!=="accounts.google.com"&&a.hostname.slice(-11)!==".google.com")return;
+    var sp=a.searchParams.get("source-path");
+    if(!sp||sp.indexOf("/p/")!==0)return;
+    var inner=sp.slice(3);
+    if(inner.indexOf("http://")===0||inner.indexOf("https://")===0){
+      var iu=new URL(inner);
+      a.searchParams.set("source-path",iu.pathname+iu.search+iu.hash);
+    }
+  }catch(e){}
+}
 function prox(u,block){
   u=String(u==null?"":u).trim();
   if(!u||u.charAt(0)==="#")return u;
@@ -1303,6 +1318,7 @@ function prox(u,block){
     var t0;try{t0=new URL(T);}catch(e){return a.href;}
     try{a=new URL(t0.origin+a.pathname+a.search+a.hash);}catch(e){return a.href;}
   }
+  fixSourcePath(a);
   if(block&&trackedAbs(a)){bump(a.href);return false;}
   return P+a.href;
 }
@@ -1670,6 +1686,42 @@ try{if(window.XMLHttpRequest){var _x=XMLHttpRequest.prototype.open,_xs=XMLHttpRe
   XMLHttpRequest.prototype.send=function(){if(this.__pxB)return;return _xs.apply(this,arguments);};
 }}catch(e){}
 try{if(navigator&&navigator.sendBeacon){var _b=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u,d){var p=prox(u,true);if(p===false)return false;return _b(p,d);};}}catch(e){}
+  try{
+    var _pmOrig=window.postMessage;
+    if(_pmOrig){
+      var _pxProxiedWin=function(w){try{return !!(w&&(w===window||w.__PROXY_CONFIG__||w.__PROXY_TARGET__));}catch(e){return false;}};
+      window.postMessage=function(message,targetOrigin,transfer){
+        try{
+          if(typeof targetOrigin==="string"&&targetOrigin!=="*"&&targetOrigin!=="/"&&targetOrigin!==location.origin){
+            if((targetOrigin.indexOf("http://")===0||targetOrigin.indexOf("https://")===0)&&_pxProxiedWin(this))targetOrigin=location.origin;
+          }
+        }catch(e){}
+        if(arguments.length>2)return _pmOrig.call(this,message,targetOrigin,transfer);
+        return _pmOrig.call(this,message,targetOrigin);
+      };
+    }
+  }catch(e){}
+  try{
+    if(window.MessageEvent&&MessageEvent.prototype){
+      var _meo=Object.getOwnPropertyDescriptor(MessageEvent.prototype,"origin");
+      if(_meo&&_meo.get&&_meo.configurable!==false){
+        Object.defineProperty(MessageEvent.prototype,"origin",{configurable:true,enumerable:!!_meo.enumerable,get:function(){
+          var o=_meo.get.call(this);
+          try{
+            if(o===O){
+              var s=this.source,to="";
+              if(s){
+                try{if(s.__PROXY_CONFIG__&&s.__PROXY_CONFIG__.t)to=new URL(s.__PROXY_CONFIG__.t).origin;}catch(e){}
+                if(!to&&s===window&&T0)to=TO;
+              }
+              if(to)return to;
+            }
+          }catch(e){}
+          return o;
+        }});
+      }
+    }
+  }catch(e){}
 try{if(window.open){var _o=window.open;window.open=function(){var a=Array.prototype.slice.call(arguments);if(a.length>0&&a[0]!=null){var p=prox(a[0],true);if(p===false)return null;a[0]=p;}return _o.apply(window,a);};}}catch(e){}
 try{if(navigator.serviceWorker&&navigator.serviceWorker.register){var _sw=function(){return Promise.reject(new Error("Service workers are disabled inside Cynthia Browser"));};try{Object.defineProperty(ServiceWorkerContainer.prototype,"register",{configurable:true,writable:true,value:_sw});}catch(e){navigator.serviceWorker.register=_sw;}}}catch(e){}
 try{["pushState","replaceState"].forEach(function(n){var orig=history[n];if(!orig)return;history[n]=function(s,t,u){
@@ -3380,6 +3432,17 @@ async function handleProxy(request, url, targetUrl, options) {
       runtime,
     });
   }
+  try {
+    if (/(?:^|\.)google\.com$/i.test(target.hostname) && target.searchParams.get('source-path')?.startsWith('/p/')) {
+      const inner = target.searchParams.get('source-path').slice(3);
+      if (/^https?:\/\//i.test(inner)) {
+        const innerUrl = new URL(inner);
+        target.searchParams.set('source-path', innerUrl.pathname + innerUrl.search + innerUrl.hash);
+      }
+    }
+  } catch {
+    /* keep the original query if source-path is malformed */
+  }
 
   const method = (request.method || 'GET').toUpperCase();
   if (isNealFunTarget(target) && String(target.pathname || '') === '/api/event') {
@@ -3450,6 +3513,18 @@ async function handleProxy(request, url, targetUrl, options) {
   const accept = request.headers.get('accept');
   if (accept) upstreamHeaders.set('accept', accept);
   upstreamHeaders.set('accept-language', request.headers.get('accept-language') || 'en-US,en;q=0.9');
+  const skipForwardHeaders = new Set([
+    'host', 'connection', 'content-length', 'transfer-encoding', 'upgrade', 'keep-alive', 'te', 'trailer', 'expect',
+    'cookie', 'referer', 'origin', 'user-agent', 'accept', 'accept-language', 'content-type', 'range',
+    'accept-encoding', 'if-none-match', 'if-modified-since', 'cache-control', 'pragma',
+    'forwarded', 'via', 'cdn-loop', 'x-real-ip', 'true-client-ip', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto',
+  ]);
+  for (const [key, value] of request.headers) {
+    const lower = key.toLowerCase();
+    if (skipForwardHeaders.has(lower)) continue;
+    if (lower.startsWith('cf-') || lower.startsWith('proxy-') || lower.startsWith('x-cynthia') || lower.startsWith('x-proxied')) continue;
+    upstreamHeaders.set(key, value);
+  }
 
   const referer = request.headers.get('referer');
   if (referer) {

@@ -1,5 +1,5 @@
 {
-  "builtAt": "2026-12-30T02:13:47.827Z",
+  "builtAt": "2026-12-30T02:53:35.434Z",
   "assets": {
     "css": {
       "source": "cynthia-v6.css",
@@ -69,15 +69,15 @@
     "runtimeJs": {
       "source": "src/core.js#RUNTIME_JS",
       "minified": "cynthia-runtime.min.js",
-      "hashed": "cynthia-runtime.64ce5ae408.js",
-      "sha256": "dad896e6bb74afa3c1d0ea83ddddf4fc1849e334c0f8ef8da122385dfded8830",
-      "minifiedSha256": "64ce5ae408a41d060850481e310056514f5d880f07331be920ca2d3f0a2fbdd9",
-      "bytes": 31910,
-      "brBytes": 8436,
-      "gzipBytes": 9514,
+      "hashed": "cynthia-runtime.540ce32254.js",
+      "sha256": "4342924ca3a9aab85294a0a6eff683b5a404bbdd99f6d51105cb30a7df4a5ca6",
+      "minifiedSha256": "540ce32254e1249c07fe8dff5f68c2aee8c603084eefffac19d4a9a424ee6649",
+      "bytes": 33157,
+      "brBytes": 8753,
+      "gzipBytes": 9810,
       "budget": 46080,
       "withinBudget": true,
-      "cspHash": "'sha256-ZM5a5AikHQYIUEgeMQBWUU9diA8HMxvpIMotPwovvdk='"
+      "cspHash": "'sha256-VAzjIlThJJwH/o3/X2jCrujGAwhO7/+sGdSppCTuZkk='"
     },
     "toolbarJs": {
       "source": "src/core.js#TOOLBAR_JS",
@@ -103,5 +103,5 @@
     "toolbarJs": true
   },
   "version": "6.0.0",
-  "revision": "b091ba29"
+  "revision": "e9c78904"
 }
