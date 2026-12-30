@@ -6,7 +6,7 @@
  *  - NEVER caches or intercepts proxied pages (/p/, /text/, /read/), APIs,
  *    downloads, screenshots, summaries or search responses.
  */
-const SHELL_CACHE = 'proxy-shell-v25';
+const SHELL_CACHE = 'proxy-shell-v26';
 const OFFLINE_CACHE = 'proxy-offline-v5';
 const SHELL_URLS = [
   '/',
@@ -21,6 +21,7 @@ const SHELL_URLS = [
 ];
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) =>
       Promise.allSettled(SHELL_URLS.map((u) => cache.add(new Request(u, { cache: 'reload' }))))
@@ -38,7 +39,7 @@ self.addEventListener('activate', (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((k) => k !== SHELL_CACHE && k !== OFFLINE_CACHE && (k.startsWith('proxy-shell-') || k.startsWith('proxy-offline-')))
+          .filter((k) => k !== SHELL_CACHE && k !== OFFLINE_CACHE)
           .map((k) => caches.delete(k))
       );
       await self.clients.claim();
@@ -94,18 +95,32 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell navigations + manifest: stale-while-revalidate for instant warm loads.
-  if (p === '/' || p === '/index.html' || p === '/library' || p === '/tools' || p === '/manifest.webmanifest') {
+  // App shell pages: network-first so a cached old shell/brand can never flash on open.
+  if (p === '/' || p === '/index.html' || p === '/library' || p === '/tools') {
     event.respondWith(
       (async () => {
-        const res = await staleWhileRevalidate(req);
-        if (res && res.status === 503 && (p === '/' || p === '/index.html')) {
-          const cache = await caches.open(SHELL_CACHE);
-          return (await cache.match('/library')) || res;
-        }
-        return res;
+        const cache = await caches.open(SHELL_CACHE);
+        try {
+          const fresh = await fetch(req, { cache: 'no-store' });
+          if (fresh && fresh.ok) {
+            try { await cache.put(new Request(p), fresh.clone()); } catch (e) {}
+            return fresh;
+          }
+        } catch (e) {}
+        const hit = (await cache.match(new Request(p))) || (await cache.match(req, { ignoreSearch: true }));
+        if (hit) return hit;
+        return new Response('Offline and not cached yet.', {
+          status: 503,
+          headers: { 'content-type': 'text/plain; charset=utf-8' },
+        });
       })()
     );
+    return;
+  }
+
+  // Manifest: stale-while-revalidate is fine here.
+  if (p === '/manifest.webmanifest') {
+    event.respondWith(staleWhileRevalidate(req));
     return;
   }
 });
