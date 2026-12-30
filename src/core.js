@@ -2139,9 +2139,25 @@ function getProxyRuntimeAsset() {
 const PROXY_CSP =
   "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' blob: data:; frame-src 'self' blob: data:; worker-src 'self' blob:; object-src 'self'; form-action 'self'; base-uri 'self'";
 
-function proxyCspFor(url) {
+function proxyCspFor(url, extraMediaOrigins = []) {
   const wsOrigin = (url.protocol === 'https:' ? 'wss://' : 'ws://') + url.host;
-  return PROXY_CSP.replace("connect-src 'self' blob: data:", "connect-src 'self' blob: data: " + wsOrigin);
+  let csp = PROXY_CSP.replace("connect-src 'self' blob: data:", "connect-src 'self' blob: data: " + wsOrigin);
+  if (Array.isArray(extraMediaOrigins) && extraMediaOrigins.length) {
+    const origins = [...new Set(extraMediaOrigins.map((o) => {
+      try {
+        const u = new URL(o);
+        return u.protocol === 'https:' || u.protocol === 'http:' ? u.origin : '';
+      } catch {
+        return '';
+      }
+    }).filter(Boolean))].join(' ');
+    if (origins) {
+      csp = csp
+        .replace("img-src 'self' data: blob:;", "img-src 'self' data: blob: " + origins + ";")
+        .replace("media-src 'self' data: blob:;", "media-src 'self' data: blob: " + origins + ";");
+    }
+  }
+  return csp;
 }
 
 function rewriteManifest(text, base) {
@@ -2370,6 +2386,254 @@ function isHtmlNavigationRequest(request, target) {
   const accept = (request.headers.get('accept') || '').toLowerCase();
   if (accept.includes('text/html') || accept.includes('application/xhtml+xml')) return true;
   return false;
+}
+
+/*
+ * YouTube's normal watch HTML and WEB player API are heavily bot-gated for
+ * proxy/cloud IPs: the page can load while its streaming URLs are poisoned
+ * (unresolvable googlevideo hosts or mismatched client IPs), which shows up in
+ * the player as "You're offline". The Innertube ANDROID_VR client returns
+ * direct, IP-bound progressive streams that work through the proxy's own
+ * fetch path, so serve a lightweight YouTube watch page with a native video
+ * player pointed back through /p/ for those navigations.
+ */
+const YT_PLAYER_API = 'https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false';
+const YT_CLIENTS = [
+  {
+    clientName: 'ANDROID_VR',
+    clientVersion: '1.60.19',
+    androidSdkVersion: 32,
+    osName: 'Android',
+    osVersion: '12',
+    hl: 'en',
+    gl: 'US',
+  },
+];
+
+function youtubeVideoIdFromTarget(target) {
+  const host = String(target.hostname || '').toLowerCase();
+  if (
+    host !== 'youtube.com' && host !== 'www.youtube.com' && host !== 'm.youtube.com' &&
+    host !== 'music.youtube.com' && host !== 'youtu.be' && host !== 'www.youtu.be' &&
+    host !== 'youtube-nocookie.com' && host !== 'www.youtube-nocookie.com'
+  ) return '';
+  let id = '';
+  if (host === 'youtu.be' || host === 'www.youtu.be') {
+    id = target.pathname.split('/').filter(Boolean)[0] || '';
+  } else {
+    const parts = target.pathname.split('/').filter(Boolean);
+    if (parts[0] === 'watch') id = target.searchParams.get('v') || '';
+    else if (parts[0] === 'shorts' || parts[0] === 'embed' || parts[0] === 'live' || parts[0] === 'v') id = parts[1] || '';
+  }
+  return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : '';
+}
+
+function parseYouTubeStart(raw) {
+  if (!raw) return 0;
+  const s = String(raw).trim().toLowerCase();
+  if (/^\d+(?:\.\d+)?$/.test(s)) return Math.max(0, Math.floor(Number(s)));
+  const m = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  if (!m || (!m[1] && !m[2] && !m[3])) return 0;
+  return Math.max(0, (Number(m[1]) || 0) * 3600 + (Number(m[2]) || 0) * 60 + (Number(m[3]) || 0));
+}
+
+function formatYouTubeDuration(total) {
+  const n = Math.max(0, Math.floor(Number(total) || 0));
+  const h = Math.floor(n / 3600);
+  const m = Math.floor((n % 3600) / 60);
+  const s = n % 60;
+  if (h) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function formatYouTubeViews(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  try {
+    return n.toLocaleString('en-US') + (n === 1 ? ' view' : ' views');
+  } catch {
+    return String(Math.floor(n)) + ' views';
+  }
+}
+
+async function fetchYouTubePlayerInfo(videoId, relayBase = '') {
+  const endpoint = relayBase ? String(relayBase).replace(/\/$/, '') + '/p/' + YT_PLAYER_API : YT_PLAYER_API;
+  let bestError = null;
+  for (const client of YT_CLIENTS) {
+    try {
+      const res = await fetchWithTimeout(
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json',
+            'user-agent': DEFAULT_UA,
+            origin: 'https://www.youtube.com',
+            referer: 'https://www.youtube.com/',
+          },
+          body: JSON.stringify({
+            context: { client },
+            videoId,
+            contentCheckOk: true,
+            racyCheckOk: true,
+          }),
+        },
+        12000
+      );
+      if (!res.ok) continue;
+      const contentType = String(res.headers.get('content-type') || '');
+      if (!/json/i.test(contentType)) continue;
+      const data = await res.json();
+      const status = data && data.playabilityStatus ? String(data.playabilityStatus.status || '') : '';
+      const reason = data && data.playabilityStatus ? String(data.playabilityStatus.reason || '') : '';
+      const sd = (data && data.streamingData) || {};
+      const progressive = [...(sd.formats || []), ...(sd.adaptiveFormats || [])]
+        .filter((f) => f && f.url && /^video\/mp4/i.test(String(f.mimeType || '')) && /mp4a/i.test(String(f.mimeType || '')))
+        .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+      if (status === 'OK' && progressive.length) {
+        return { data, stream: progressive[0], reason: '' };
+      }
+      if (!bestError && (data && data.videoDetails || reason)) {
+        bestError = { data, stream: null, reason: reason || (status === 'OK' ? 'No playable stream was found for this video.' : 'This video is unavailable right now.') };
+      }
+    } catch {
+      /* try the next client */
+    }
+  }
+  return bestError;
+}
+
+function ytInlineJson(value) {
+  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+}
+
+function buildYouTubePlayerHtml(target, videoId, info, startAt, embedded, relayBase = '') {
+  const vd = (info && info.data && info.data.videoDetails) || {};
+  const stream = info && info.stream;
+  const title = String(vd.title || ('YouTube video ' + videoId));
+  const author = String(vd.author || 'YouTube');
+  const views = formatYouTubeViews(vd.viewCount);
+  const duration = formatYouTubeDuration(vd.lengthSeconds);
+  const desc = String(vd.shortDescription || '').replace(/\r/g, '').trim();
+  const mf = (info && info.data && info.data.microformat && info.data.microformat.playerMicroformatRenderer) || {};
+  const date = mf.publishDate ? String(mf.publishDate).slice(0, 10) : '';
+  const thumbs = (vd.thumbnail && Array.isArray(vd.thumbnail.thumbnails) && vd.thumbnail.thumbnails) || [];
+  let poster = '';
+  for (const t of thumbs) {
+    if (t && t.url && (!poster || (Number(t.width) || 0) > Number(poster.width || 0))) {
+      poster = { url: String(t.url), width: Number(t.width) || 0 };
+    }
+  }
+  const posterUrl = poster ? poster.url : `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  const proxyPrefix = relayBase ? String(relayBase).replace(/\/$/, '') + '/p/' : '/p/';
+  const streamSrc = stream ? proxyPrefix + stream.url : '';
+  const posterSrc = proxyPrefix + posterUrl;
+  const avatar = author.trim().slice(0, 1).toUpperCase() || 'Y';
+  const metaParts = [views, duration ? 'Length ' + duration : '', date].filter(Boolean).join(' · ');
+  const playerBlock = stream
+    ? `<div class="yt-frame"><video id="yt-video" controls playsinline preload="metadata"></video></div><div id="yt-fallback" class="yt-err" hidden>Playback was interrupted. <button type="button" id="yt-reload">Reload player</button> to fetch a fresh stream.</div>`
+    : `<div class="yt-frame"><div class="yt-empty">${escapeHtml(String((info && info.reason) || 'Video unavailable'))}</div></div>`;
+  const descBlock = desc
+    ? `<div class="yt-desc">${escapeHtml(desc.slice(0, 4000))}</div>`
+    : '';
+  const startScript = startAt > 0
+    ? `if(start>0){v.addEventListener('loadedmetadata',function(){try{v.currentTime=Math.min(start,Math.max(0,(isFinite(v.duration)?v.duration:start)-0.1));}catch(e){}},{once:true});}`
+    : '';
+  const playerScript = stream
+    ? `(function(){var v=document.getElementById('yt-video');var r=document.getElementById('yt-reload');var f=document.getElementById('yt-fallback');if(r)r.addEventListener('click',function(){location.reload();});if(!v)return;v.addEventListener('error',function(){if(f)f.hidden=false;});var start=${Math.max(0, Number(startAt) || 0)};${startScript}v.poster=${ytInlineJson(posterSrc)};v.src=${ytInlineJson(streamSrc)};v.load();})();`
+    : `(function(){var r=document.getElementById('yt-reload');if(r)r.addEventListener('click',function(){location.reload();});})();`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} - YouTube</title><style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0b0b0f;color:#f1f1f1;font-family:Roboto,"Segoe UI",system-ui,-apple-system,sans-serif}
+body{background:radial-gradient(120% 80% at 50% -20%,rgba(255,0,51,.12),transparent 55%),#0b0b0f}
+a{color:#8ab4f8;text-decoration:none}
+.yt-top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:10px;padding:10px 18px;background:rgba(11,11,15,.84);backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.07)}
+.yt-mark{display:inline-flex;align-items:center;gap:8px;font-weight:800;letter-spacing:-.02em;font-size:15px;color:#fff}
+.yt-mark i{display:inline-block;width:28px;height:20px;border-radius:6px;background:#ff0033;position:relative}
+.yt-mark i:after{content:"";position:absolute;left:11px;top:5px;border-left:8px solid #fff;border-top:5px solid transparent;border-bottom:5px solid transparent}
+.yt-top small{color:#8b8b93;font-size:11px;margin-left:auto}
+.yt-shell{width:100%;max-width:1180px;margin:0 auto;padding:16px 18px 44px}
+.yt-frame{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:16px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08)}
+.yt-frame video{width:100%;height:100%;display:block;background:#000}
+.yt-empty{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:20px;text-align:center;color:#9a9aa3;font-size:14px;background:#000}
+.yt-info{margin-top:16px}
+.yt-info h1{font-size:clamp(18px,2.4vw,24px);line-height:1.3;margin:0 0 12px;font-weight:700;letter-spacing:-.01em}
+.yt-byline{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.yt-avatar{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:16px;color:#fff;background:linear-gradient(135deg,#ff0033,#7b2cff);flex:none}
+.yt-channel{display:flex;flex-direction:column;line-height:1.25}
+.yt-channel strong{font-size:14px}
+.yt-channel span,.yt-sub{color:#9a9aa3;font-size:12px}
+.yt-desc{margin-top:16px;padding:14px 16px;border-radius:14px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);font-size:13px;line-height:1.55;color:#d3d3da;white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto}
+.yt-note{margin-top:12px;font-size:11px;color:#75757f}
+.yt-err{margin-top:12px;padding:12px 14px;border-radius:12px;border:1px solid rgba(255,92,105,.35);background:rgba(255,92,105,.1);color:#ffc2c8;font-size:13px}
+.yt-err button{border:0;border-radius:8px;padding:5px 10px;background:#ff0033;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+body.embed{background:#000}
+body.embed .yt-top,body.embed .yt-info,body.embed .yt-note{display:none}
+body.embed .yt-shell{padding:0;max-width:none}
+body.embed .yt-frame{width:100vw;height:100vh;aspect-ratio:auto;border-radius:0;box-shadow:none}
+</style></head>
+<body${embedded ? ' class="embed"' : ''}>
+<header class="yt-top"><span class="yt-mark"><i></i>YouTube</span><small>Playing via Cynthia Browser</small></header>
+<main class="yt-shell">${playerBlock}
+<section class="yt-info"><h1>${escapeHtml(title)}</h1>
+<div class="yt-byline"><span class="yt-avatar">${escapeHtml(avatar)}</span><div class="yt-channel"><strong>${escapeHtml(author)}</strong><span>${escapeHtml(metaParts || 'YouTube')}</span></div></div>
+${descBlock}</section>
+<p class="yt-note">Stream relayed through Cynthia Browser${stream ? ' · 360p progressive' : ''} · <a href="https://www.youtube.com/">YouTube home</a></p></main>
+<script>${playerScript}</script>
+</body></html>`;
+}
+
+async function handleYouTubeVideoRequest(request, url, target, options) {
+  if ((request.method || 'GET').toUpperCase() !== 'GET') return null;
+  if (options.textOnly === true) return null;
+  if (!isHtmlNavigationRequest(request, target)) return null;
+  const videoId = youtubeVideoIdFromTarget(target);
+  if (!videoId) return null;
+  let info = await fetchYouTubePlayerInfo(videoId, '');
+  let relayBase = '';
+  if (!info) {
+    const relayCandidates = [
+      'https://cynthia-proxy-oregon.onrender.com',
+      'https://cynthia-proxy-virginia.onrender.com',
+      'https://cynthia-proxy-ohio.onrender.com',
+      'https://cynthia-browser.crookshanksgamingyt.workers.dev',
+    ];
+    for (const base of relayCandidates) {
+      if (base === url.origin) continue;
+      const relayed = await fetchYouTubePlayerInfo(videoId, base);
+      if (relayed) {
+        info = relayed;
+        relayBase = base;
+        break;
+      }
+    }
+  }
+  if (!info) return null;
+  const embedded = /^\/embed(?:\/|$)/i.test(target.pathname || '');
+  const startRaw = target.searchParams.get('t') || target.searchParams.get('start') || target.searchParams.get('time_continue') || '';
+  const startAt = parseYouTubeStart(startRaw);
+  const html = buildYouTubePlayerHtml(target, videoId, info, startAt, embedded, relayBase);
+  const rewritten = rewriteHtml(html, target.href, {
+    cookiePrefix: options.cookiePrefix || '',
+    injectChrome: options.injectChrome !== false,
+    textOnly: false,
+    blockTrackers: options.blockTrackers !== false,
+    rules: options.rules || undefined,
+    siteKey: options.siteKey,
+    extraBlockHosts: options.extraBlockHosts || [],
+  });
+  return new Response(rewritten, {
+    status: 200,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'private, no-store',
+      'content-security-policy': proxyCspFor(url, relayBase ? [relayBase] : []),
+      'x-proxied-by': 'Cynthia Browser',
+      'x-cynthia-shell': 'youtube-player' + (relayBase ? '-relay' : ''),
+    },
+  });
 }
 
 /**
@@ -2687,6 +2951,16 @@ async function handleProxy(request, url, targetUrl, options) {
   const textOnly = options.textOnly === true;
   const destHeader = (request.headers.get('sec-fetch-dest') || '').toLowerCase();
   const inFrame = destHeader === 'iframe' || destHeader === 'frame' || destHeader === 'embed' || destHeader === 'object';
+  const youtubeVideo = await handleYouTubeVideoRequest(request, url, target, {
+    cookiePrefix,
+    textOnly,
+    injectChrome: !inFrame,
+    blockTrackers: options.blockTrackers !== false,
+    rules: siteRules || undefined,
+    siteKey: targetSiteKey,
+    extraBlockHosts,
+  });
+  if (youtubeVideo) return youtubeVideo;
   const cacheEligible =
     (method === 'GET' || method === 'HEAD') &&
     !request.headers.get('cookie') &&

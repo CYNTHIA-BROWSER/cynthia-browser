@@ -92,6 +92,111 @@ test('api/egress and whoami report the real region for each route', async () => 
   }
 });
 
+test('YouTube watch, shorts, embed and youtu.be links use the proxied player', async () => {
+  const originalFetch = globalThis.fetch;
+  const streamUrl = 'https://rr1---sn-test.googlevideo.com/videoplayback?expire=1&ip=203.0.113.1&itag=18';
+  const apiBody = {
+    playabilityStatus: { status: 'OK' },
+    videoDetails: {
+      title: 'Test Video',
+      author: 'Tester',
+      lengthSeconds: '125',
+      viewCount: '42',
+      shortDescription: 'A test clip',
+      thumbnail: { thumbnails: [{ url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', width: 480, height: 360 }] },
+    },
+    streamingData: {
+      formats: [{ itag: 18, mimeType: 'video/mp4; codecs="avc1.42001E, mp4a.40.2"', bitrate: 444226, url: streamUrl }],
+    },
+  };
+  let apiCalls = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).startsWith('https://www.youtube.com/youtubei/v1/player') && init.method === 'POST') {
+      apiCalls += 1;
+      const body = JSON.parse(init.body);
+      assert.equal(body.videoId, 'dQw4w9WgXcQ');
+      assert.equal(body.context.client.clientName, 'ANDROID_VR');
+      return new Response(JSON.stringify(apiBody), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new TypeError('unexpected fetch: ' + url);
+  };
+  try {
+    const res = await handleRequest(
+      new Request('https://proxy.example/p/https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1m5s', {
+        headers: { accept: 'text/html', 'user-agent': 'TestBrowser' },
+      }),
+      { runtime: 'Test' }
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-cynthia-shell'), 'youtube-player');
+    const html = await res.text();
+    assert.match(html, /Test Video - YouTube/);
+    assert.match(html, /Tester/);
+    assert.match(html, /42 views/);
+    assert.match(html, /yt-video/);
+    assert.match(html, /var start=65/);
+    assert.match(html, /\/p\/https:\/\/rr1---sn-test\.googlevideo\.com\/videoplayback/);
+    assert.match(html, /data-proxy="runtime"/);
+
+    for (const url of [
+      'https://proxy.example/p/https://youtu.be/dQw4w9WgXcQ',
+      'https://proxy.example/p/https://www.youtube.com/shorts/dQw4w9WgXcQ',
+      'https://proxy.example/p/https://www.youtube.com/embed/dQw4w9WgXcQ',
+      'https://proxy.example/p/https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    ]) {
+      const r = await handleRequest(new Request(url, { headers: { accept: 'text/html' } }), { runtime: 'Test' });
+      assert.equal(r.status, 200, url);
+      assert.equal(r.headers.get('x-cynthia-shell'), 'youtube-player', url);
+      const body = await r.text();
+      assert.match(body, /value="?Test Video|Test Video - YouTube/, url);
+      if (url.includes('/embed/')) assert.match(body, /class="embed"/, url);
+    }
+    assert.equal(apiCalls, 5);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('YouTube player falls back to a relay route when the current egress is blocked', async () => {
+  const originalFetch = globalThis.fetch;
+  const streamUrl = 'https://rr2---sn-relay.googlevideo.com/videoplayback?expire=1&ip=203.0.113.2&itag=18';
+  const apiBody = {
+    playabilityStatus: { status: 'OK' },
+    videoDetails: { title: 'Blocked Route Video', author: 'Relay', lengthSeconds: '60', viewCount: '7' },
+    streamingData: {
+      formats: [{ itag: 18, mimeType: 'video/mp4; codecs="avc1.42001E, mp4a.40.2"', bitrate: 444226, url: streamUrl }],
+    },
+  };
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://www.youtube.com/youtubei/v1/player')) {
+      return new Response('<html>blocked</html>', { status: 403, headers: { 'content-type': 'text/html' } });
+    }
+    if (u.startsWith('https://cynthia-proxy-oregon.onrender.com/p/https://www.youtube.com/youtubei/v1/player')) {
+      return new Response(JSON.stringify(apiBody), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new TypeError('unexpected fetch: ' + url);
+  };
+  try {
+    const res = await handleRequest(
+      new Request('https://cynthia-proxy-frankfurt.onrender.com/p/https://www.youtube.com/watch?v=dQw4w9WgXcQ', {
+        headers: { accept: 'text/html', 'sec-fetch-dest': 'iframe' },
+      }),
+      { runtime: 'Render' }
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-cynthia-shell'), 'youtube-player-relay');
+    const csp = res.headers.get('content-security-policy') || '';
+    assert.match(csp, /media-src 'self' data: blob: https:\/\/cynthia-proxy-oregon\.onrender\.com;/);
+    assert.match(csp, /img-src 'self' data: blob: https:\/\/cynthia-proxy-oregon\.onrender\.com;/);
+    const html = await res.text();
+    assert.match(html, /Blocked Route Video/);
+    assert.match(html, /https:\/\/cynthia-proxy-oregon\.onrender\.com\/p\/https:\/\/rr2---sn-relay\.googlevideo\.com\/videoplayback/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('isBlockedTarget blocks local and private addresses', () => {
   for (const url of [
     'http://localhost:3000/',
