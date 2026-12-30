@@ -2529,6 +2529,353 @@ const YT_META_RELAY_BASES = [
   'https://cynthia-proxy-ohio.onrender.com',
 ];
 
+const YT_NEXT_API = 'https://www.youtube.com/youtubei/v1/next?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false';
+const YT_WEB_CLIENT = { clientName: 'WEB', clientVersion: '2.20241202.11.00', hl: 'en', gl: 'US' };
+const ytCommentsCache = new Map();
+
+function ytContinuationToken(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 8) return '';
+  if (node.continuationCommand && typeof node.continuationCommand.token === 'string') return node.continuationCommand.token;
+  if (node.continuationItemRenderer) {
+    const t = ytContinuationToken(node.continuationItemRenderer, depth + 1);
+    if (t) return t;
+  }
+  if (node.continuationEndpoint) {
+    const t = ytContinuationToken(node.continuationEndpoint, depth + 1);
+    if (t) return t;
+  }
+  if (node.buttonRenderer) {
+    const t = ytContinuationToken(node.buttonRenderer, depth + 1);
+    if (t) return t;
+  }
+  if (node.button) {
+    const t = ytContinuationToken(node.button, depth + 1);
+    if (t) return t;
+  }
+  if (node.command) {
+    const t = ytContinuationToken(node.command, depth + 1);
+    if (t) return t;
+  }
+  if (node.serviceEndpoint) {
+    const t = ytContinuationToken(node.serviceEndpoint, depth + 1);
+    if (t) return t;
+  }
+  return '';
+}
+
+function ytFindCommentsToken(contents, depth = 0) {
+  if (!Array.isArray(contents) || depth > 6) return '';
+  for (const item of contents) {
+    if (!item) continue;
+    if (item.continuationItemRenderer) {
+      const t = ytContinuationToken(item.continuationItemRenderer);
+      if (t) return t;
+    }
+    if (item.itemSectionRenderer && Array.isArray(item.itemSectionRenderer.contents)) {
+      const t = ytFindCommentsToken(item.itemSectionRenderer.contents, depth + 1);
+      if (t) return t;
+    }
+  }
+  return '';
+}
+
+function ytCommentsPanelFromNext(data) {
+  const panels = data && Array.isArray(data.engagementPanels) ? data.engagementPanels : [];
+  for (const p of panels) {
+    const e = p && p.engagementPanelSectionListRenderer;
+    if (!e) continue;
+    if (String(e.panelIdentifier || '') === 'engagement-panel-comments-section') return e;
+  }
+  for (const p of panels) {
+    const e = p && p.engagementPanelSectionListRenderer;
+    if (!e) continue;
+    const hdr = e.header && e.header.engagementPanelTitleHeaderRenderer;
+    const title = hdr && hdr.title && Array.isArray(hdr.title.runs) ? hdr.title.runs.map((r) => r.text || '').join('') : '';
+    if (/comments/i.test(title)) return e;
+  }
+  return null;
+}
+
+function ytCommentsMetaFromPanel(panel) {
+  const hdr = panel && panel.header && panel.header.engagementPanelTitleHeaderRenderer;
+  let count = '';
+  try {
+    const info = hdr && hdr.contextualInfo;
+    if (info && Array.isArray(info.runs)) count = info.runs.map((r) => r.text || '').join('');
+    else if (info && info.simpleText) count = info.simpleText;
+  } catch {
+    count = '';
+  }
+  const contents = panel && panel.content && panel.content.sectionListRenderer && panel.content.sectionListRenderer.contents;
+  return { count: String(count || '').trim(), token: ytFindCommentsToken(contents) };
+}
+
+function ytResultsCommentsToken(data) {
+  const contents =
+    data && data.contents && data.contents.twoColumnWatchNextResults &&
+    data.contents.twoColumnWatchNextResults.results && data.contents.twoColumnWatchNextResults.results.results &&
+    data.contents.twoColumnWatchNextResults.results.results.contents;
+  if (!Array.isArray(contents)) return '';
+  for (const item of contents) {
+    const section = item && item.itemSectionRenderer;
+    if (section && section.sectionIdentifier === 'comment-item-section') {
+      const t = ytFindCommentsToken(section.contents);
+      if (t) return t;
+    }
+  }
+  return '';
+}
+
+async function fetchYouTubeNextOnce(payload, relayBase = '') {
+  const endpoint = relayBase ? String(relayBase).replace(/\/$/, '') + '/p/' + YT_NEXT_API : YT_NEXT_API;
+  try {
+    const res = await fetchWithTimeout(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'user-agent': DEFAULT_UA,
+      },
+      body: JSON.stringify({ context: { client: YT_WEB_CLIENT }, ...payload }),
+    }, 9000);
+    if (!res.ok) return null;
+    if (!/json/i.test(String(res.headers.get('content-type') || ''))) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function fetchYouTubeNext(payload, skipOrigin = '') {
+  let data = await fetchYouTubeNextOnce(payload, '');
+  if (data) return data;
+  for (const base of YT_META_RELAY_BASES) {
+    if (base === skipOrigin) continue;
+    data = await fetchYouTubeNextOnce(payload, base);
+    if (data) return data;
+  }
+  return null;
+}
+
+function ytParseCommentsResponse(data) {
+  const entities = new Map();
+  const mutations =
+    data && data.frameworkUpdates && data.frameworkUpdates.entityBatchUpdate &&
+    Array.isArray(data.frameworkUpdates.entityBatchUpdate.mutations)
+      ? data.frameworkUpdates.entityBatchUpdate.mutations
+      : [];
+  for (const m of mutations) {
+    const p = m && m.payload && m.payload.commentEntityPayload;
+    if (p && p.key) entities.set(String(p.key), p);
+  }
+  const comments = [];
+  let nextToken = '';
+  const items = [];
+  for (const ep of (data && Array.isArray(data.onResponseReceivedEndpoints) ? data.onResponseReceivedEndpoints : [])) {
+    const rc = ep && ep.reloadContinuationItemsCommand;
+    const ac = ep && ep.appendContinuationItemsAction;
+    if (rc && Array.isArray(rc.continuationItems)) items.push(...rc.continuationItems);
+    if (ac && Array.isArray(ac.continuationItems)) items.push(...ac.continuationItems);
+  }
+  for (const item of items) {
+    if (!item) continue;
+    if (item.continuationItemRenderer) {
+      const t = ytContinuationToken(item.continuationItemRenderer);
+      if (t) nextToken = t;
+      continue;
+    }
+    if (item.commentsHeaderRenderer) continue;
+    let vm = null;
+    let replyToken = '';
+    let replyCountText = '';
+    if (item.commentThreadRenderer) {
+      const th = item.commentThreadRenderer;
+      const wrap = th.commentViewModel;
+      vm = wrap && (wrap.commentViewModel || wrap);
+      const rep = th.replies && th.replies.commentRepliesRenderer;
+      if (rep) {
+        const contents = Array.isArray(rep.contents) ? rep.contents : [];
+        for (const c of contents) {
+          const t = ytContinuationToken(c);
+          if (t) {
+            replyToken = t;
+            break;
+          }
+        }
+        if (!replyToken) replyToken = ytContinuationToken(rep);
+        const vb = rep.viewReplies && rep.viewReplies.buttonRenderer;
+        if (vb && vb.text) {
+          if (Array.isArray(vb.text.runs)) replyCountText = vb.text.runs.map((r) => r.text || '').join('');
+          else if (vb.text.simpleText) replyCountText = vb.text.simpleText;
+        }
+      }
+    } else if (item.commentViewModel) {
+      vm = item.commentViewModel.commentViewModel || item.commentViewModel;
+    } else if (item.commentRenderer) {
+      const cr = item.commentRenderer || {};
+      const text = cr.contentText && Array.isArray(cr.contentText.runs)
+        ? cr.contentText.runs.map((r) => r.text || '').join('')
+        : (cr.contentText && cr.contentText.simpleText) || '';
+      if (text) {
+        comments.push({
+          id: String(cr.commentId || ''),
+          author: String((cr.authorText && cr.authorText.simpleText) || ''),
+          avatar: '',
+          text: String(text),
+          time: String((cr.publishedTimeText && cr.publishedTimeText.runs && cr.publishedTimeText.runs.map((r) => r.text || '').join('')) || ''),
+          likes: String((cr.voteCount && cr.voteCount.simpleText) || '').trim(),
+          replyCount: '',
+          replyToken: '',
+          replyLevel: 0,
+          isCreator: !!cr.authorIsChannelOwner,
+          isVerified: false,
+          isPinned: !!cr.pinnedCommentBadge,
+        });
+      }
+      continue;
+    }
+    if (!vm) continue;
+    const ent = entities.get(String(vm.commentKey || ''));
+    if (!ent) continue;
+    const props = ent.properties || {};
+    const author = ent.author || {};
+    const toolbar = ent.toolbar || {};
+    const text = String((props.content && props.content.content) || '');
+    if (!text) continue;
+    const replyLevel = Number(props.replyLevel) || 0;
+    let replyCount = String(toolbar.replyCount || '').trim();
+    if (!replyCount && replyCountText) replyCount = replyCountText.replace(/\s*repl(?:y|ies)\s*$/i, '').trim();
+    comments.push({
+      id: String(props.commentId || vm.commentId || ''),
+      author: String(author.displayName || ''),
+      avatar: String(author.avatarThumbnailUrl || ''),
+      text,
+      time: String(props.publishedTime || ''),
+      likes: String(toolbar.likeCountNotliked || toolbar.likeCountLiked || '').trim(),
+      replyCount,
+      replyToken,
+      replyLevel,
+      isCreator: !!author.isCreator,
+      isVerified: !!author.isVerified,
+      isPinned: /pinned/i.test(String(props.pinnedText || '')) || !!(toolbar && toolbar.pinnedText),
+    });
+  }
+  return { comments, nextToken };
+}
+
+async function fetchYouTubeComments(videoId, skipOrigin = '') {
+  const cached = ytCommentsCache.get(videoId);
+  if (cached && Date.now() - cached.at < 5 * 60 * 1000) return cached.data;
+  const first = await fetchYouTubeNext({ videoId }, skipOrigin);
+  if (!first) return { ok: false, available: false, count: '', comments: [], nextToken: '' };
+  const panel = ytCommentsPanelFromNext(first);
+  let count = '';
+  let token = '';
+  if (panel) {
+    const meta = ytCommentsMetaFromPanel(panel);
+    count = meta.count;
+    token = meta.token;
+  }
+  if (!token) token = ytResultsCommentsToken(first);
+  if (!token) {
+    const noComments = { ok: true, available: false, count, comments: [], nextToken: '' };
+    if (ytCommentsCache.size >= 80) ytCommentsCache.clear();
+    ytCommentsCache.set(videoId, { at: Date.now(), data: noComments });
+    return noComments;
+  }
+  const cont = await fetchYouTubeNext({ continuation: token }, skipOrigin);
+  if (!cont) return { ok: false, available: true, count, comments: [], nextToken: '' };
+  const parsed = ytParseCommentsResponse(cont);
+  const result = { ok: true, available: true, count, comments: parsed.comments, nextToken: parsed.nextToken };
+  if (ytCommentsCache.size >= 80) ytCommentsCache.clear();
+  ytCommentsCache.set(videoId, { at: Date.now(), data: result });
+  return result;
+}
+
+async function fetchYouTubeCommentsContinuation(token, skipOrigin = '') {
+  const data = await fetchYouTubeNext({ continuation: token }, skipOrigin);
+  if (!data) return { ok: false };
+  const parsed = ytParseCommentsResponse(data);
+  return { ok: true, html: renderYouTubeCommentsHtml(parsed.comments, '/p/'), nextToken: parsed.nextToken || '' };
+}
+
+function renderYouTubeCommentsHtml(comments, avatarPrefix = '') {
+  if (!Array.isArray(comments) || !comments.length) return '';
+  return comments.map((c) => {
+    const author = String(c.author || 'YouTube user');
+    const initial = (author.startsWith('@') ? author.slice(1) : author).slice(0, 1).toUpperCase() || 'Y';
+    const avatarUrl = String(c.avatar || '');
+    const avatarImg = /^https?:\/\//i.test(avatarUrl)
+      ? `<img src="${escapeAttr(avatarPrefix + avatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`
+      : '';
+    const badges = [];
+    if (c.isCreator) badges.push('<span class="yt-badge">Creator</span>');
+    if (c.isVerified) badges.push('<span class="yt-badge yt-badge-v" title="Verified">✓</span>');
+    if (c.isPinned) badges.push('<span class="yt-pin">Pinned</span>');
+    const likes = c.likes && c.likes !== '0'
+      ? `<span class="yt-clikes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h4v11H2V10zm20-1.5c0-1.1-.9-2-2-2h-6.3l.9-4.4.1-.7c0-.4-.2-.8-.5-1.1L13 0 6.6 6.4c-.4.4-.6.9-.6 1.4V19c0 1.1.9 2 2 2h8.5c.8 0 1.5-.5 1.8-1.2l2.9-6.8c.1-.3.2-.6.2-.9v-2.6z"/></svg>${escapeHtml(String(c.likes))}</span>`
+      : '';
+    const replyCount = String(c.replyCount || '').trim();
+    let replyAction = '';
+    if (Number(c.replyLevel) === 0) {
+      const replyLabel = replyCount ? `${escapeHtml(replyCount)} ${replyCount === '1' ? 'reply' : 'replies'}` : '';
+      if (c.replyToken) {
+        replyAction = `<button type="button" class="yt-replies-btn" data-yt-token="${escapeAttr(String(c.replyToken))}">${replyLabel || 'View replies'}</button>`;
+      } else if (replyLabel) {
+        replyAction = `<span class="yt-replies-count">${replyLabel}</span>`;
+      }
+    }
+    const cls = Number(c.replyLevel) > 0 ? 'yt-comment yt-comment-reply' : 'yt-comment';
+    const idAttr = c.id ? ` data-comment-id="${escapeAttr(String(c.id))}"` : '';
+    const repliesBox = Number(c.replyLevel) === 0 ? '<div class="yt-replies" hidden></div>' : '';
+    return `<article class="${cls}"${idAttr}><span class="yt-cavatar" aria-hidden="true"><span class="yt-cinitial">${escapeHtml(initial)}</span>${avatarImg}</span><div class="yt-cbody"><div class="yt-chead"><strong class="yt-cauthor">${escapeHtml(author)}</strong>${badges.join('')}<span class="yt-ctime">${escapeHtml(String(c.time || ''))}</span></div><div class="yt-ctext">${escapeHtml(String(c.text || ''))}</div><div class="yt-cactions">${likes}${replyAction}</div>${repliesBox}</div></article>`;
+  }).join('');
+}
+
+function renderYouTubeCommentsSectionInner(result) {
+  const head = (count) => `<div class="yt-comments-head"><h2>Comments</h2>${count ? `<span>${escapeHtml(String(count))}</span>` : ''}</div>`;
+  if (!result || !result.ok) {
+    return `${head('')}<div class="yt-comments-empty">Comments could not load right now. <button type="button" class="yt-reload" data-yt-retry="1">Retry</button></div>`;
+  }
+  if (!result.available) {
+    return `${head('')}<div class="yt-comments-empty">Comments are turned off for this video.</div>`;
+  }
+  const comments = Array.isArray(result.comments) ? result.comments : [];
+  const listHtml = comments.length
+    ? `<div class="yt-comment-list" id="yt-comment-list">${renderYouTubeCommentsHtml(comments, '/p/')}</div>`
+    : '<div class="yt-comment-list" id="yt-comment-list"></div>';
+  const empty = !comments.length && !result.nextToken ? '<div class="yt-comments-empty">No comments yet.</div>' : '';
+  const more = result.nextToken
+    ? `<div class="yt-more-wrap"><button type="button" class="yt-more-btn yt-more-comments-btn" data-yt-token="${escapeAttr(String(result.nextToken))}">Show more comments</button></div>`
+    : '';
+  return `${head(result.count)}${empty || (listHtml + more)}`;
+}
+
+async function handleYouTubeCommentsApi(request, url) {
+  if ((request.method || 'GET').toUpperCase() !== 'GET') {
+    return jsonError(405, 'Use GET for /p/__cynthia/yt-comments.');
+  }
+  const continuation = String(url.searchParams.get('continuation') || '').trim();
+  if (continuation) {
+    if (continuation.length > 6000 || /[\u0000-\u001f]/.test(continuation)) {
+      return jsonError(400, 'Invalid continuation token.');
+    }
+    const result = await fetchYouTubeCommentsContinuation(continuation, url.origin);
+    return jsonResponse(result, result.ok ? 200 : 502, { 'cache-control': 'private, no-store' });
+  }
+  const videoId = String(url.searchParams.get('video') || '').trim();
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+    return jsonError(400, 'A valid video parameter is required.');
+  }
+  const result = await fetchYouTubeComments(videoId, url.origin);
+  return jsonResponse({
+    ok: true,
+    html: renderYouTubeCommentsSectionInner(result),
+    nextToken: (result && result.nextToken) || '',
+    available: !!(result && result.available),
+  }, 200, { 'cache-control': 'private, no-store' });
+}
+
 async function fetchYouTubeOEmbed(videoId, skipOrigin = '') {
   const cached = ytMetaCache.get(videoId);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.data;
@@ -2595,12 +2942,14 @@ function buildYouTubePlayerHtml(target, videoId, info, startAt, embedded, relayB
   const descBlock = desc
     ? `<div class="yt-desc">${escapeHtml(desc.slice(0, 4000))}</div>`
     : '';
+  const commentsBlock = embedded ? '' : '<section class="yt-comments" id="yt-comments"><div class="yt-comments-head"><h2>Comments</h2></div><div class="yt-comments-empty" id="yt-comments-status">Loading comments...</div></section>';
   const startScript = startAt > 0
     ? `if(start>0){v.addEventListener('loadedmetadata',function(){try{v.currentTime=Math.min(start,Math.max(0,(isFinite(v.duration)?v.duration:start)-0.1));}catch(e){}},{once:true});}`
     : '';
   const playerScript = stream
     ? `(function(){var v=document.getElementById('yt-video');var r=document.getElementById('yt-reload');var f=document.getElementById('yt-fallback');if(r)r.addEventListener('click',function(){location.reload();});if(!v)return;v.addEventListener('error',function(){if(f)f.hidden=false;});var start=${Math.max(0, Number(startAt) || 0)};${startScript}v.poster=${ytInlineJson(posterSrc)};v.src=${ytInlineJson(streamSrc)};v.load();})();`
     : `(function(){var e=document.getElementById('yt-embed');if(e)e.src=${ytInlineJson(embedUrl)};})();`;
+  const commentsScript = embedded ? '' : `(function(){var root=document.getElementById('yt-comments');if(!root)return;var VID=${ytInlineJson(videoId)};var API='/p/__cynthia/yt-comments';function load(qs){return fetch(API+qs,{cache:'no-store'}).then(function(r){return r.json();});}function moreReplies(tok){var w=document.createElement('div');w.className='yt-reply-more-wrap';var b=document.createElement('button');b.type='button';b.className='yt-more-btn yt-more-replies-btn';b.setAttribute('data-yt-token',tok);b.textContent='Show more replies';w.appendChild(b);return w;}function errHtml(){return '<div class="yt-comments-head"><h2>Comments</h2></div><div class="yt-comments-empty">Comments could not load right now. <button type="button" class="yt-reload" data-yt-retry="1">Retry</button></div>';}function loadInitial(){root.innerHTML='<div class="yt-comments-head"><h2>Comments</h2></div><div class="yt-comments-empty" id="yt-comments-status">Loading comments...</div>';load('?video='+encodeURIComponent(VID)).then(function(d){if(d&&typeof d.html==='string'){root.innerHTML=d.html;}else{root.innerHTML=errHtml();}}).catch(function(){root.innerHTML=errHtml();});}root.addEventListener('click',function(ev){var t=ev.target;if(!t||!t.closest)return;var retry=t.closest('[data-yt-retry]');if(retry){ev.preventDefault();loadInitial();return;}var b=t.closest('.yt-replies-btn');if(b){ev.preventDefault();var article=b.closest('.yt-comment');var box=article?article.querySelector('.yt-replies'):null;if(!box)return;if(b.getAttribute('data-loaded')==='1'){box.hidden=!box.hidden;b.textContent=box.hidden?(b.getAttribute('data-label')||'View replies'):'Hide replies';return;}var label=b.textContent;b.disabled=true;b.textContent='Loading...';load('?continuation='+encodeURIComponent(b.getAttribute('data-yt-token')||'')).then(function(d){b.disabled=false;if(d&&d.ok){box.innerHTML=d.html||'';box.hidden=false;b.setAttribute('data-loaded','1');b.setAttribute('data-label',label);if(d.nextToken)box.appendChild(moreReplies(d.nextToken));b.textContent='Hide replies';}else{b.textContent='Could not load replies';}}).catch(function(){b.disabled=false;b.textContent='Could not load replies';});return;}var mr=t.closest('.yt-more-replies-btn');if(mr){ev.preventDefault();var wrap=mr.parentNode;mr.disabled=true;mr.textContent='Loading...';load('?continuation='+encodeURIComponent(mr.getAttribute('data-yt-token')||'')).then(function(d){if(wrap&&wrap.parentNode){if(d&&d.ok){if(d.html)wrap.insertAdjacentHTML('beforebegin',d.html);if(d.nextToken){mr.setAttribute('data-yt-token',d.nextToken);mr.disabled=false;mr.textContent='Show more replies';}else{wrap.parentNode.removeChild(wrap);}}else{mr.disabled=false;mr.textContent='Could not load replies';}}}).catch(function(){mr.disabled=false;mr.textContent='Could not load replies';});return;}var mc=t.closest('.yt-more-comments-btn');if(mc){ev.preventDefault();var tok=mc.getAttribute('data-yt-token')||'';if(!tok)return;var list=root.querySelector('#yt-comment-list');if(!list)return;mc.disabled=true;var lab=mc.textContent;mc.textContent='Loading...';load('?continuation='+encodeURIComponent(tok)).then(function(d){mc.disabled=false;if(d&&d.ok){if(d.html)list.insertAdjacentHTML('beforeend',d.html);if(d.nextToken){mc.setAttribute('data-yt-token',d.nextToken);mc.textContent=lab;}else{var w=mc.parentNode;if(w&&w.parentNode)w.parentNode.removeChild(w);}}else{mc.textContent='Could not load more comments';}}).catch(function(){mc.disabled=false;mc.textContent='Could not load more comments';});return;}});loadInitial();})();`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} - YouTube</title><style>
 :root{color-scheme:dark}
@@ -2624,11 +2973,44 @@ a{color:#8ab4f8;text-decoration:none}
 .yt-channel strong{font-size:14px}
 .yt-channel span,.yt-sub{color:#9a9aa3;font-size:12px}
 .yt-desc{margin-top:16px;padding:14px 16px;border-radius:14px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);font-size:13px;line-height:1.55;color:#d3d3da;white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto}
+.yt-comments{margin-top:22px;padding-top:16px;border-top:1px solid rgba(255,255,255,.08)}
+.yt-comments-head{display:flex;align-items:baseline;gap:9px;margin:0 0 10px}
+.yt-comments-head h2{font-size:16px;font-weight:700;margin:0;letter-spacing:-.01em}
+.yt-comments-head span{font-size:12px;color:#9a9aa3}
+.yt-comment-list{display:flex;flex-direction:column}
+.yt-comment{display:flex;gap:12px;padding:11px 0;border-bottom:1px solid rgba(255,255,255,.055)}
+.yt-comment:last-child{border-bottom:0}
+.yt-comment-reply{padding:8px 0;border-bottom:0}
+.yt-cavatar{position:relative;width:36px;height:36px;border-radius:50%;flex:none;overflow:hidden;display:grid;place-items:center;background:linear-gradient(135deg,#ff0033,#7b2cff);font-weight:800;font-size:14px;color:#fff}
+.yt-cinitial{line-height:1}
+.yt-cavatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.yt-cbody{min-width:0;flex:1}
+.yt-chead{display:flex;align-items:center;gap:7px;flex-wrap:wrap;line-height:1.3;margin-bottom:3px}
+.yt-cauthor{font-size:13px;font-weight:700;color:#fff}
+.yt-badge{font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,.1);color:#c9c9d2}
+.yt-badge-v{background:#ff0033;color:#fff;padding:1px 5px}
+.yt-ctime{font-size:11px;color:#8d8d97}
+.yt-pin{font-size:10px;color:#ffb4c0;background:rgba(255,0,51,.14);padding:1px 6px;border-radius:999px}
+.yt-ctext{font-size:13.5px;line-height:1.5;color:#e5e5ea;white-space:pre-wrap;overflow-wrap:anywhere}
+.yt-cactions{display:flex;align-items:center;gap:14px;margin-top:7px;color:#8d8d97;font-size:11.5px}
+.yt-clikes{display:inline-flex;align-items:center;gap:4px}
+.yt-clikes svg{width:13px;height:13px;fill:currentColor;opacity:.85}
+.yt-replies-count{color:#8d8d97}
+.yt-replies-btn,.yt-more-btn,.yt-reload{border:0;background:none;color:#9a9aa3;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;padding:0}
+.yt-replies-btn:hover,.yt-more-btn:hover,.yt-reload:hover{color:#fff}
+.yt-replies{margin-top:9px;padding-left:14px;border-left:2px solid rgba(255,255,255,.08)}
+.yt-replies[hidden]{display:none}
+.yt-more-wrap{margin-top:13px;display:flex;justify-content:center}
+.yt-more-btn{padding:8px 16px;border:1px solid rgba(255,255,255,.12);border-radius:999px;background:rgba(255,255,255,.05);color:#e4e4eb}
+.yt-reply-more-wrap{margin-top:8px}
+.yt-reply-more-wrap .yt-more-btn{padding:5px 12px;font-size:11px}
+.yt-comments-empty{padding:8px 0 12px;color:#8d8d97;font-size:13px}
+.yt-comments-empty .yt-reload{color:#ffccd3;margin-left:4px}
 .yt-note{margin-top:12px;font-size:11px;color:#75757f}
 .yt-err{margin-top:12px;padding:12px 14px;border-radius:12px;border:1px solid rgba(255,92,105,.35);background:rgba(255,92,105,.1);color:#ffc2c8;font-size:13px}
 .yt-err button{border:0;border-radius:8px;padding:5px 10px;background:#ff0033;color:#fff;font:inherit;font-weight:700;cursor:pointer}
 body.embed{background:#000}
-body.embed .yt-top,body.embed .yt-info,body.embed .yt-note{display:none}
+body.embed .yt-top,body.embed .yt-info,body.embed .yt-note,body.embed .yt-comments{display:none}
 body.embed .yt-shell{padding:0;max-width:none}
 body.embed .yt-frame{width:100vw;height:100vh;aspect-ratio:auto;border-radius:0;box-shadow:none}
 </style></head>
@@ -2638,8 +3020,9 @@ body.embed .yt-frame{width:100vw;height:100vh;aspect-ratio:auto;border-radius:0;
 <section class="yt-info"><h1>${escapeHtml(title)}</h1>
 <div class="yt-byline"><span class="yt-avatar">${escapeHtml(avatar)}</span><div class="yt-channel"><strong>${escapeHtml(author)}</strong><span>${escapeHtml(metaParts || 'YouTube')}</span></div></div>
 ${descBlock}</section>
+${commentsBlock}
 <p class="yt-note">${stream ? `Stream relayed through Cynthia Browser · 360p progressive · <a href="https://www.youtube.com/">YouTube home</a>` : `Playing via YouTube embed · <a href="https://www.youtube.com/">YouTube home</a>`}</p></main>
-<script>${playerScript}</script>
+<script>${playerScript}${commentsScript}</script>
 </body></html>`;
 }
 
@@ -19375,6 +19758,7 @@ export async function handleRequest(request, options = {}) {
     }
     if (path === '/whoami' || path === '/what-sites-see' || path === '/what-site-sees') return await handleWhoami(request, url, options);
 
+    if (path === '/p/__cynthia/yt-comments' || path === '/__cynthia/yt-comments') return await handleYouTubeCommentsApi(request, url);
     if (path === '/p' || path === PROXY_PREFIX) {
       return errorResponse({
         status: 400,

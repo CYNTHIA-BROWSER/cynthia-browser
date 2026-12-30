@@ -260,6 +260,208 @@ test('YouTube video pages still render an embed fallback when metadata requests 
   }
 });
 
+test('YouTube comments load through the proxy API with escaping, replies and paging', async () => {
+  const originalFetch = globalThis.fetch;
+  const json = (data) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+  const nextCalls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://www.youtube.com/youtubei/v1/next') && init.method === 'POST') {
+      const body = JSON.parse(init.body);
+      nextCalls.push(body);
+      assert.equal(body.context.client.clientName, 'WEB');
+      if (body.videoId === 'dQw4w9WgXcQ' && !body.continuation) {
+        return json({
+          engagementPanels: [{
+            engagementPanelSectionListRenderer: {
+              panelIdentifier: 'engagement-panel-comments-section',
+              header: { engagementPanelTitleHeaderRenderer: { contextualInfo: { runs: [{ text: '2.4M' }] } } },
+              content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [{ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'INITIAL_TOKEN' } } } }] } }] } },
+            },
+          }],
+        });
+      }
+      if (body.continuation === 'INITIAL_TOKEN') {
+        return json({
+          onResponseReceivedEndpoints: [{
+            reloadContinuationItemsCommand: {
+              continuationItems: [
+                { commentsHeaderRenderer: { countText: { runs: [{ text: '42 Comments' }] } } },
+                {
+                  commentThreadRenderer: {
+                    commentViewModel: { commentViewModel: { commentKey: 'KEY1', commentId: 'c1' } },
+                    replies: {
+                      commentRepliesRenderer: {
+                        contents: [{ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'REPLY_TOKEN' } } } }],
+                        viewReplies: { buttonRenderer: { text: { runs: [{ text: '2 replies' }] } } },
+                      },
+                    },
+                  },
+                },
+                { continuationItemRenderer: { button: { buttonRenderer: { command: { continuationCommand: { token: 'MORE_TOKEN' } } } } } },
+              ],
+            },
+          }],
+          frameworkUpdates: {
+            entityBatchUpdate: {
+              mutations: [{
+                payload: {
+                  commentEntityPayload: {
+                    key: 'KEY1',
+                    properties: { content: { content: 'Hello <script>alert(1)</script> & "quoted"' }, publishedTime: '2 days ago', commentId: 'c1', replyLevel: 0 },
+                    author: { displayName: '@alice', avatarThumbnailUrl: 'https://yt3.ggpht.com/a.jpg', isCreator: true, isVerified: true },
+                    toolbar: { likeCountLiked: '113K', replyCount: '2' },
+                  },
+                },
+              }],
+            },
+          },
+        });
+      }
+      if (body.continuation === 'REPLY_TOKEN') {
+        return json({
+          onResponseReceivedEndpoints: [{
+            appendContinuationItemsAction: {
+              continuationItems: [
+                { commentViewModel: { commentViewModel: { commentKey: 'RKEY', commentId: 'r1' } } },
+                { continuationItemRenderer: { button: { buttonRenderer: { command: { continuationCommand: { token: 'MORE_REPLIES' } } } } } },
+              ],
+            },
+          }],
+          frameworkUpdates: {
+            entityBatchUpdate: {
+              mutations: [{
+                payload: {
+                  commentEntityPayload: {
+                    key: 'RKEY',
+                    properties: { content: { content: 'Nice comment' }, publishedTime: '1 day ago', commentId: 'r1', replyLevel: 1 },
+                    author: { displayName: '@bob', avatarThumbnailUrl: '' },
+                    toolbar: { likeCountLiked: '5' },
+                  },
+                },
+              }],
+            },
+          },
+        });
+      }
+      if (body.continuation === 'MORE_TOKEN') {
+        return json({
+          onResponseReceivedEndpoints: [{
+            appendContinuationItemsAction: {
+              continuationItems: [{ commentViewModel: { commentViewModel: { commentKey: 'KEY2', commentId: 'c2' } } }],
+            },
+          }],
+          frameworkUpdates: {
+            entityBatchUpdate: {
+              mutations: [{
+                payload: {
+                  commentEntityPayload: {
+                    key: 'KEY2',
+                    properties: { content: { content: 'Second page' }, publishedTime: '3 days ago', commentId: 'c2', replyLevel: 0 },
+                    author: { displayName: '@carol', avatarThumbnailUrl: '' },
+                    toolbar: {},
+                  },
+                },
+              }],
+            },
+          },
+        });
+      }
+      throw new Error('unexpected next payload ' + JSON.stringify(body));
+    }
+    throw new TypeError('unexpected fetch: ' + u);
+  };
+  try {
+    const res = await handleRequest(
+      new Request('https://proxy.example/p/__cynthia/yt-comments?video=dQw4w9WgXcQ', { headers: { accept: 'application/json' } }),
+      { runtime: 'Test' }
+    );
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.available, true);
+    assert.equal(data.nextToken, 'MORE_TOKEN');
+    assert.match(data.html, /Comments<\/h2><span>2\.4M<\/span>/);
+    assert.match(data.html, /data-comment-id="c1"/);
+    assert.match(data.html, /@alice/);
+    assert.match(data.html, /Creator/);
+    assert.match(data.html, /2 replies/);
+    assert.match(data.html, /data-yt-token="REPLY_TOKEN"/);
+    assert.match(data.html, /yt-more-comments-btn/);
+    assert.match(data.html, /src="\/p\/https:\/\/yt3\.ggpht\.com\/a\.jpg"/);
+    assert.match(data.html, /Hello &lt;script&gt;alert\(1\)&lt;\/script&gt; &amp;/);
+    assert.doesNotMatch(data.html, /<script>alert\(1\)<\/script>/);
+
+    const replies = await handleRequest(
+      new Request('https://proxy.example/p/__cynthia/yt-comments?continuation=REPLY_TOKEN', { headers: { accept: 'application/json' } }),
+      { runtime: 'Test' }
+    );
+    assert.equal(replies.status, 200);
+    const replyData = await replies.json();
+    assert.equal(replyData.ok, true);
+    assert.equal(replyData.nextToken, 'MORE_REPLIES');
+    assert.match(replyData.html, /yt-comment-reply/);
+    assert.match(replyData.html, /Nice comment/);
+    assert.doesNotMatch(replyData.html, /yt-replies-btn/);
+
+    const more = await handleRequest(
+      new Request('https://proxy.example/p/__cynthia/yt-comments?continuation=MORE_TOKEN', { headers: { accept: 'application/json' } }),
+      { runtime: 'Test' }
+    );
+    assert.equal(more.status, 200);
+    const moreData = await more.json();
+    assert.equal(moreData.ok, true);
+    assert.equal(moreData.nextToken, '');
+    assert.match(moreData.html, /Second page/);
+    assert.match(moreData.html, /@carol/);
+    assert.ok(nextCalls.some((c) => c.continuation === 'MORE_TOKEN'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('YouTube player pages include comments UI and comments API handles disabled or failed loads', async () => {
+  const originalFetch = globalThis.fetch;
+  const json = (data) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://www.youtube.com/youtubei/v1/player') && init.method === 'POST') {
+      return json({
+        playabilityStatus: { status: 'OK' },
+        videoDetails: { title: 'Comments Test', author: 'Tester', lengthSeconds: '10', viewCount: '1' },
+        streamingData: { formats: [{ itag: 18, mimeType: 'video/mp4; codecs="avc1.42001E, mp4a.40.2"', bitrate: 400000, url: 'https://rr1---sn-test.googlevideo.com/videoplayback?expire=1&ip=203.0.113.1&itag=18' }] },
+      });
+    }
+    if (u.startsWith('https://www.youtube.com/youtubei/v1/next')) {
+      throw new TypeError('next unavailable');
+    }
+    throw new TypeError('unexpected fetch: ' + u);
+  };
+  try {
+    const page = await handleRequest(
+      new Request('https://proxy.example/p/https://www.youtube.com/watch?v=abcdefghijk', { headers: { accept: 'text/html' } }),
+      { runtime: 'Test' }
+    );
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /id="yt-comments"/);
+    assert.match(html, /\/p\/__cynthia\/yt-comments/);
+    assert.match(html, /Loading comments/);
+
+    const failed = await handleRequest(
+      new Request('https://proxy.example/p/__cynthia/yt-comments?video=abcdefghijk', { headers: { accept: 'application/json' } }),
+      { runtime: 'Test' }
+    );
+    assert.equal(failed.status, 200);
+    const failedData = await failed.json();
+    assert.equal(failedData.ok, true);
+    assert.match(failedData.html, /Comments could not load right now/);
+    assert.match(failedData.html, /data-yt-retry="1"/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('isBlockedTarget blocks local and private addresses', () => {
   for (const url of [
     'http://localhost:3000/',
