@@ -6470,6 +6470,10 @@ html.px-frame .bg-aurora{opacity:.22!important}
 .c-nav-pill{height:28px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:rgba(214,220,255,.7);font:inherit;font-size:10px;font-weight:650;cursor:pointer;white-space:nowrap;transition:background .16s,color .16s}
 .c-nav-pill:hover{background:rgba(160,170,255,.12);color:#fff}
 .c-signin{height:34px;padding:0 14px;border:1px solid rgba(160,175,255,.14);background:rgba(150,165,255,.07);color:#f1f3ff;font-size:10px;font-weight:700;border-radius:999px}
+.c-home-account{position:absolute;top:clamp(10px,2vh,18px);right:clamp(12px,2vw,22px);z-index:60;display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px 0 11px;border-radius:999px;border:1px solid rgba(160,175,255,.2);background:rgba(8,11,22,.72);-webkit-backdrop-filter:blur(22px) saturate(150%);backdrop-filter:blur(22px) saturate(150%);color:#f2f4ff;font:inherit;font-size:10.5px;font-weight:750;letter-spacing:.01em;cursor:pointer;box-shadow:0 16px 40px -24px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.08);transition:background .18s,border-color .18s,transform .18s,box-shadow .2s}
+.c-home-account svg{width:15px;height:15px;color:#cfd4ff}
+.c-home-account:hover{background:rgba(22,27,52,.88);border-color:rgba(180,185,255,.4);transform:translateY(-2px);box-shadow:0 18px 44px -20px rgba(120,110,255,.55),inset 0 1px 0 rgba(255,255,255,.12)}
+.c-home-account:active{transform:translateY(0) scale(.97)}
 .c-signin:hover{background:rgba(150,165,255,.16);border-color:rgba(180,185,255,.32)}
 .c-nav-icons{display:flex;align-items:center;gap:1px;padding:3px;border-radius:999px;background:rgba(6,9,18,.45);border:1px solid rgba(160,175,255,.09)}
 .c-icon-btn{width:28px;height:28px;padding:0;border:0;border-radius:999px;background:transparent;color:rgba(212,219,255,.68);display:grid;place-items:center;cursor:pointer;transition:background .16s,color .16s}
@@ -8693,7 +8697,8 @@ function openMenu(){
   html+=menuRow('direct','↗','Open direct',{sub:'Not proxied — reveals your IP',disabled:!target});
   html+='</div>';
   html+='<div class="bmenu-section">';
-  html+=menuRow('google','G','Google account',{sub:'Sign in to Google, YouTube, Gmail through Cynthia'});
+  html+=menuRow('account','◉',cCurrentAccount()?('@'+(cCurrentAccount().handle||cCurrentAccount().username)):'Sign in',{sub:cCurrentAccount()?'Cynthia account · synced across devices':'Log in inside Cynthia'});
+  html+=menuRow('google','G','Google account',{sub:'Opens Google in a normal tab'});
   html+=menuRow('new-private','◐','New private tab',{kbd:'Ctrl ⇧ N'});
   html+=menuRow('history','◷','History',{kbd:'Ctrl H'});
   html+=menuRow('theme','⚙','Settings');
@@ -8796,6 +8801,7 @@ function menuAction(act,idx,btn){
   var tab=activeTab(),target=tab?targetUrl(tab.url):'';
   if(typeof v7MenuAction==='function'&&v7MenuAction(act,idx,btn,tab,target))return;
   if(act==='find')openFind();
+  else if(act==='account'){if(cCurrentAccount())openProfileModal();else openAccountModal('signin');}
   else if(act==='google')openGoogleSignIn();
   else if(act==='focus')toggleFocus();
   else if(act==='duplicate')duplicateTab(tab);
@@ -11712,7 +11718,14 @@ function cHashPass(str){
 }
 function cGuestName(){var g='';try{g=localStorage.getItem('px_c_guest_v1')||'';}catch(e){}if(!g){g='Guest-'+Math.floor(100+Math.random()*900);try{localStorage.setItem('px_c_guest_v1',g);}catch(e){}}return g;}
 function cIdentity(){var a=cCurrentAccount();if(a)return {name:a.handle||a.username,handle:a.handle||a.username,signedIn:true};var g=cGuestName();return {name:g,handle:g,signedIn:false};}
-function cUpdateAccountUI(){var btn=document.getElementById('c-signin');if(!btn)return;var a=cCurrentAccount();btn.textContent=a?('@'+(a.handle||a.username)):'Sign in';btn.title=a?'Open your Cynthia profile':'Sign in or create an account';}
+function cUpdateAccountUI(){
+  var a=cCurrentAccount();
+  var label=a?('@'+(a.handle||a.username)):'Sign in';
+  var btn=document.getElementById('c-signin');
+  if(btn){btn.textContent=label;btn.title=a?'Open your Cynthia profile':'Sign in or create an account';}
+  var hb=document.getElementById('c-home-account');
+  if(hb){hb.title=a?'Open your Cynthia profile':'Sign in or create a Cynthia account';var hl=document.getElementById('c-home-account-label');if(hl)hl.textContent=label;}
+}
 function cIsJoined(){try{return localStorage.getItem('px_c_joined_v1')==='1';}catch(e){return false;}}
 function cSetJoined(on){try{if(on)localStorage.setItem('px_c_joined_v1','1');else localStorage.removeItem('px_c_joined_v1');}catch(e){}}
 function cNameMatch(name){var id=cIdentity();return String(name||'').toLowerCase()===String(id.name||'').toLowerCase();}
@@ -11795,8 +11808,7 @@ function openAccountModal(mode,notice){
   var cur=cCurrentAccount();if(cur){openProfileModal();return;}
   mode=mode==='signin'?'signin':'create';
   var html='<div class="c-acct-tabs"><button type="button" class="c-acct-tab'+(mode==='signin'?' active':'')+'" data-auth-tab="signin">Sign in</button><button type="button" class="c-acct-tab'+(mode==='create'?' active':'')+'" data-auth-tab="create">Create account</button><button type="button" class="c-acct-tab" data-auth-tab="recover">Recover</button></div>';
-  html+='<button type="button" class="c-acct-btn" id="c-auth-google" style="margin-top:10px">Sign in with Google</button><div class="b-m-note" style="margin:8px 0 2px;line-height:1.55;text-align:center">Opens the normal Google sign-in page in a new tab — works with any Google account.</div>';
-  html+='<p class="b-m-note" style="margin:10px 0 12px;line-height:1.55">No email needed - just pick a username and password. Your Cynthia account works on every device you sign in from.</p>';
+  html+='<p class="b-m-note" style="margin:10px 0 12px;line-height:1.55">Sign in right here inside Cynthia. No email needed - just pick a username and password. Your Cynthia account works on every device you sign in from.</p>';
   if(notice)html+='<div class="b-m-note" style="margin-bottom:8px;color:#a9e8c4">'+esc(notice)+'</div>';
   html+='<form id="c-auth-form" style="display:flex;flex-direction:column;gap:9px" autocomplete="off">';
   html+='<div class="c-field"><label for="c-auth-user">Username</label><input id="c-auth-user" type="text" maxlength="16" placeholder="3-16 characters" autocomplete="username"><small>Letters, numbers, dots, dashes and underscores.</small></div>';
@@ -11817,8 +11829,6 @@ function openAccountModal(mode,notice){
     var errEl=body.querySelector('#c-auth-err');
     var submitBtn=body.querySelector('#c-auth-submit');
     var handleTouched=false;
-    var gbtn=body.querySelector('#c-auth-google');
-    if(gbtn)gbtn.addEventListener('click',function(){closeShellModal();openGoogleSignIn();});
     function showErr(m){if(errEl)errEl.textContent=m||'';}
     function setMode(m){
       tab=m;
@@ -12453,6 +12463,9 @@ window.addEventListener('message',function(e){
 });
 function cGooglePing(){try{window.postMessage({source:'cynthia-page',type:'ping'},'*');}catch(e){}}
 function openGoogleSignIn(){
+  if(cGoogleExtReady){
+    try{window.postMessage({source:'cynthia-page',type:'google-login'},'*');cToast('Opening Google sign-in — companion syncs it into Cynthia');return;}catch(e){}
+  }
   var url='https://www.google.com/';
   try{window.open(url,'_blank','noopener');}catch(e){try{location.href=url;}catch(e2){}}
   cToast('Opened Google in a normal tab — sign in there');
@@ -12524,6 +12537,7 @@ function cBindNav(){
   });
   var ver=byId('c-brand-ver');if(ver)ver.addEventListener('click',function(e){e.stopPropagation();openChangelog();});
   var sign=byId('c-signin');if(sign)sign.addEventListener('click',function(){if(cCurrentAccount())openProfileModal();else openAccountModal('signin');});
+  var homeAccount=byId('c-home-account');if(homeAccount)homeAccount.addEventListener('click',function(){if(cCurrentAccount())openProfileModal();else openAccountModal('signin');});
   var gsign=byId('c-google-signin');if(gsign)gsign.addEventListener('click',openGoogleSignIn);
   var theme=byId('c-theme');if(theme)theme.addEventListener('click',function(){
     var cur='dark';try{cur=localStorage.getItem('px_theme')||'dark';}catch(e){}
@@ -17256,6 +17270,7 @@ function renderHome({ runtime }) {
     <aside class="b-sidebar" id="b-sidebar" aria-label="Vertical tabs" hidden></aside>
     <div class="browser-start" id="browser-start">
       <canvas class="c-stars" id="c-stars" aria-hidden="true"></canvas>
+      <button type="button" class="c-home-account" id="c-home-account" title="Sign in to Cynthia" aria-label="Sign in to your Cynthia account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><span id="c-home-account-label">Sign in</span></button>
       <div class="cosmic" id="cosmic">
         <header class="c-nav" aria-label="Cynthia navigation">
           <div class="c-nav-left">
