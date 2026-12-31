@@ -78,7 +78,8 @@ html,body{height:100%;margin:0;background:#05060c;color:#eef1ff;font:13px/1.35 s
     ws.onmessage = async (ev) => {
       if (typeof ev.data === 'string') {
         let m; try { m = JSON.parse(ev.data); } catch { return; }
-        if (m.t === 'ready') { ready = true; dot.classList.remove('off'); hideNote(); canvas.focus(); if (q.get('url')) urlInput.value = q.get('url'); }
+        if (m.t === 'session' && m.id) { session = m.id; try { localStorage.setItem('cyn_live_session', session); } catch {} }
+        else if (m.t === 'ready') { ready = true; dot.classList.remove('off'); hideNote(); resize(); canvas.focus(); if (q.get('url')) urlInput.value = q.get('url'); }
         else if (m.t === 'url') { if (document.activeElement !== urlInput) urlInput.value = m.url && m.url !== 'about:blank' ? m.url : urlInput.value; }
         else if (m.t === 'error') { showNote(m.message || 'Could not start Chrome'); dot.classList.add('off'); }
         return;

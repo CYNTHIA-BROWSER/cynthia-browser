@@ -219,16 +219,29 @@ wss.on('connection', async (ws, req) => {
     try { ws.close(); } catch {}
     return;
   }
-  let session;
+  const connParams = new URL(req.url || '/', 'http://127.0.0.1').searchParams;
+  const wantedSession = connParams.get('session');
+  let session = wantedSession ? sessions.get(wantedSession) : null;
+  if (session && session.ws && session.ws.readyState === 1) session = null;
+  let reused = false;
   try {
-    const sessionId = 's-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-    session = await createSession(sessionId);
+    if (session) {
+      reused = true;
+      const pendingIdle = idleTimers.get(session.id);
+      if (pendingIdle) { clearTimeout(pendingIdle); idleTimers.delete(session.id); }
+    } else {
+      const sessionId = wantedSession && /^s-[a-z0-9]+$/i.test(wantedSession) && !sessions.has(wantedSession)
+        ? wantedSession
+        : 's-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+      session = await createSession(sessionId);
+    }
   } catch (err) {
     sendJson(ws, { t: 'error', message: 'Could not start server-side Chrome: ' + String(err && err.message || err) });
     try { ws.close(); } catch {}
     return;
   }
   session.ws = ws;
+  session.lastSeen = Date.now();
   ws.send(JSON.stringify({ t: 'session', id: session.id }));
   await attachScreencast(session, ws);
   session.page.on('framenavigated', (frame) => {
@@ -239,8 +252,10 @@ wss.on('connection', async (ws, req) => {
   });
   session.page.on('load', () => { sendJson(session.ws, { t: 'title', title: '' }); });
   try {
-    const start = new URL(req.url || '/', 'http://127.0.0.1').searchParams.get('url');
-    await gotoUrl(session, start || 'https://www.youtube.com/');
+    if (!reused) {
+      const start = connParams.get('url');
+      await gotoUrl(session, start || 'https://www.youtube.com/');
+    }
     if (session.cdp) {
       await session.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 65, maxWidth: 1600, maxHeight: 1000, everyNthFrame: 1 }).catch(() => {});
     }
