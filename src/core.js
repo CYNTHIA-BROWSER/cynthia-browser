@@ -3451,7 +3451,7 @@ function proxyCacheStore(key, status, statusText, headers, bodyText) {
     body: bytes,
     etag,
   };
-  cachePut(proxyCache, key, entry, 40);
+  cachePut(proxyCache, key, entry, 120);
   return entry;
 }
 
@@ -3765,9 +3765,12 @@ async function handleProxy(request, url, targetUrl, options) {
     extraBlockHosts,
   });
   if (youtubeVideo) return youtubeVideo;
+  const staticResourceHint =
+    destHeader === 'script' || destHeader === 'style' || destHeader === 'image' || destHeader === 'font' ||
+    /\.(?:js|mjs|css|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf)(?:$|[?#])/i.test(target.pathname);
   const cacheEligible =
     (method === 'GET' || method === 'HEAD') &&
-    !request.headers.get('cookie') &&
+    (!request.headers.get('cookie') || (staticResourceHint && !request.headers.get('range'))) &&
     !request.headers.get('range') &&
     !request.headers.get('authorization') &&
     options.noCache !== true;
@@ -3780,7 +3783,7 @@ async function handleProxy(request, url, targetUrl, options) {
     proxyRaw = proxyCache.get(proxyCacheKey) || null;
     if (proxyRaw && proxyRaw.value && Date.now() - proxyRaw.at < PROXY_CACHE_MAX_AGE_MS) {
       proxyEntry = proxyRaw.value;
-      const freshMs = proxyEntry.archive === true ? ARCHIVE_ENTRY_FRESH_MS : PROXY_CACHE_FRESH_MS;
+      const freshMs = proxyEntry.archive === true ? ARCHIVE_ENTRY_FRESH_MS : (staticResourceHint ? 5 * 60 * 1000 : PROXY_CACHE_FRESH_MS);
       if (Date.now() - proxyRaw.at < freshMs) {
         telemetry.cacheHits.proxy += 1;
         return proxyCachedResponse(proxyEntry, request, 'HIT');
@@ -3888,14 +3891,22 @@ async function handleProxy(request, url, targetUrl, options) {
     }
   }
 
+  const cfCacheable =
+    method === 'GET' &&
+    !request.headers.get('authorization') &&
+    !request.headers.get('range') &&
+    (destHeader === 'script' || destHeader === 'style' || destHeader === 'image' || destHeader === 'font' ||
+      /\.(?:js|mjs|css|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf)(?:$|[?#])/i.test(target.pathname));
   let upstream;
   try {
-    upstream = await fetchWithTimeout(target.href, {
+    const upstreamOpts = {
       method,
       headers: upstreamHeaders,
       body,
       redirect: 'manual',
-    });
+    };
+    if (cfCacheable) upstreamOpts.cf = { cacheEverything: true, cacheTtl: 3600, cacheTtlByStatus: { '200-299': 3600, '301-302': 60, '404': 30 } };
+    upstream = await fetchWithTimeout(target.href, upstreamOpts);
   } catch (error) {
     if (method === 'GET') {
       const archived = await tryBlockedFallback();
@@ -6414,6 +6425,7 @@ html[data-resolved-theme="light"] .b-link-preview,html[data-resolved-theme="ligh
 .browser.home-view .browser-start{display:block!important}
 .browser.home-view .browser-panes{display:none!important}
 .c-nav,.c-banner{display:none!important}
+html.cyn-idle *{animation-play-state:paused!important}
 .browser.home-view .c-main{padding-top:clamp(10px,3vh,32px)}
 .browser.home-view #b-home{background:var(--glass-2);color:var(--text)}
 @keyframes cBgPan{0%{background-position:0% 0%,100% 0%,50% 50%}100%{background-position:100% 100%,0% 100%,50% 50%}}
@@ -7690,7 +7702,8 @@ document.addEventListener('keydown',function(e){
   if(e.key==='/'&&!/^(input|textarea|select)$/.test(tag)&&!(ae&&ae.isContentEditable)&&!(e.ctrlKey||e.metaKey||e.altKey)){var q=document.querySelector('input[name=q]');if(q){e.preventDefault();q.focus();if(q.select)q.select();}}
 });
 try{applyTheme();applyAccent();applyA11y();syncStars();}catch(e){}
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){try{if(window.caches&&caches.keys){caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='proxy-shell-v27'&&k!=='proxy-offline-v5'){caches.delete(k);}});}).catch(function(){});}}catch(e){}
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){try{if(window.caches&&caches.keys){caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='proxy-shell-v28'&&k!=='proxy-offline-v5'){caches.delete(k);}});}).catch(function(){});}}catch(e){}
+try{var _idlePause=function(){document.documentElement.classList.toggle('cyn-idle',document.hidden);};document.addEventListener('visibilitychange',_idlePause);_idlePause();}catch(e){}
 navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).then(function(reg){window.__cynthiaSW=reg;var announced=null;function skipWaiting(w){try{w.postMessage({type:'SKIP_WAITING'});}catch(e){}}function ready(w){if(!w||w===announced)return;announced=w;if(!window.PX||!PX.toast){skipWaiting(w);return;}PX.toast('Update ready — refresh to load the new Cynthia Browser',{duration:9000,undoLabel:'Refresh',undo:function(){skipWaiting(w);var done=false;var go=function(){if(done)return;done=true;location.reload();};try{navigator.serviceWorker.addEventListener('controllerchange',go,{once:true});}catch(e){}setTimeout(go,800);}});}if(reg.waiting&&navigator.serviceWorker.controller)skipWaiting(reg.waiting);reg.addEventListener('updatefound',function(){var nw=reg.installing;if(!nw)return;nw.addEventListener('statechange',function(){if(nw.state==='installed'&&navigator.serviceWorker.controller)ready(nw);});});}).catch(function(){});});}
 })();
 `;
@@ -12672,7 +12685,7 @@ function cMountStars(cv,doc,win,standalone){
     }
   }
   function draw(t){
-    raf=0;if(!cv.isConnected)return;if(!standalone&&cv.offsetParent===null)return;
+    raf=0;if(!cv.isConnected)return;if(doc.hidden)return;if(!cv.getClientRects().length)return;
     ctx.clearRect(0,0,W,H);
     var now=t||0;
     var dt=0;
@@ -12896,17 +12909,18 @@ function cMountStars(cv,doc,win,standalone){
     if(mqDpr&&mqDpr.addEventListener)mqDpr.addEventListener('change',function(){resize();if(reduce)draw(0);else if(!raf)raf=nextRAF(draw);});
   }catch(e){}
   if(reduce)draw(0);else raf=nextRAF(draw);
-  if(!standalone){
-    try{
-      var hostEl=doc.getElementById('browser')||doc.documentElement;
-      var mo=new win.MutationObserver(function(){
-        resize();
-        if(cv.offsetParent!==null&&!reduce&&!raf){raf=nextRAF(draw);}
-        else if(reduce)draw(0);
-      });
-      mo.observe(hostEl,{attributes:true,attributeFilter:['class']});
-    }catch(e){}
-  }
+  try{
+    doc.addEventListener('visibilitychange',function(){if(!doc.hidden&&!reduce&&!raf)raf=nextRAF(draw);});
+  }catch(e){}
+  try{
+    var hostEl=doc.getElementById('browser')||doc.documentElement;
+    var mo=new win.MutationObserver(function(){
+      resize();
+      if(cv.getClientRects().length>0&&!reduce&&!raf){raf=nextRAF(draw);}
+      else if(reduce)draw(0);
+    });
+    mo.observe(hostEl,{attributes:true,attributeFilter:['class']});
+  }catch(e){}
 }
 function cMountMeteorLayer(){
   var cv=document.getElementById('b-meteor-layer');if(!cv||!cv.getContext||cv.__cMeteorMounted)return;

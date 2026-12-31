@@ -6,7 +6,7 @@
  *  - NEVER caches or intercepts proxied pages (/p/, /text/, /read/), APIs,
  *    downloads, screenshots, summaries or search responses.
  */
-const SHELL_CACHE = 'proxy-shell-v27';
+const SHELL_CACHE = 'proxy-shell-v28';
 const OFFLINE_CACHE = 'proxy-offline-v5';
 const SHELL_URLS = [
   '/',
@@ -95,20 +95,28 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell pages: network-first so a cached old shell/brand can never flash on open.
+  // App shell pages: cache-first for instant opens on Chromebooks, revalidated in background.
   if (p === '/' || p === '/index.html' || p === '/library' || p === '/tools') {
+    const key = p === '/index.html' ? '/' : p;
+    const revalidate = caches.open(SHELL_CACHE).then(async (cache) => {
+      try {
+        const fresh = await fetch(req, { cache: 'no-store' });
+        if (fresh && fresh.ok) {
+          try { await cache.put(new Request(key), fresh.clone()); } catch (e) {}
+        }
+      } catch (e) {}
+    });
     event.respondWith(
       (async () => {
         const cache = await caches.open(SHELL_CACHE);
-        try {
-          const fresh = await fetch(req, { cache: 'no-store' });
-          if (fresh && fresh.ok) {
-            try { await cache.put(new Request(p), fresh.clone()); } catch (e) {}
-            return fresh;
-          }
-        } catch (e) {}
-        const hit = (await cache.match(new Request(p))) || (await cache.match(req, { ignoreSearch: true }));
-        if (hit) return hit;
+        const hit = (await cache.match(new Request(key))) || (await cache.match(req, { ignoreSearch: true }));
+        if (hit) {
+          event.waitUntil(revalidate);
+          return hit;
+        }
+        await revalidate;
+        const fresh = await cache.match(new Request(key));
+        if (fresh) return fresh;
         return new Response('Offline and not cached yet.', {
           status: 503,
           headers: { 'content-type': 'text/plain; charset=utf-8' },
