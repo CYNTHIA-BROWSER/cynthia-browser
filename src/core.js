@@ -762,11 +762,7 @@ function serializeAttrs(tagName, attrs, selfClosing) {
 }
 
 function isGoogleDirectHost(host) {
-  const h = String(host || '').toLowerCase().replace(/\.$/, '');
-  if (!h) return false;
-  return /(^|\.)google\.(?:com(?:\.[a-z]{2})?|co\.[a-z]{2}|[a-z]{2,3})$/.test(h) ||
-    /(^|\.)(?:googleapis|gstatic|googleusercontent|gmail|googlemail|withgoogle|ggpht)\.com$/.test(h) ||
-    /(^|\.)(?:g\.co|goo\.gl)$/.test(h);
+  return false;
 }
 
 function rewriteTag(rawTag, tagName, base, options = {}) {
@@ -1345,7 +1341,7 @@ function fixSourcePath(a){
     }
   }catch(e){}
 }
-function isGoogleDirectHost(h){h=String(h||"").toLowerCase();return /(^|\\.)google\\.(?:com(?:\\.[a-z]{2})?|co\\.[a-z]{2}|[a-z]{2,3})$/.test(h)||/(^|\\.)(?:googleapis|gstatic|googleusercontent|gmail|googlemail|withgoogle|ggpht)\\.com$/.test(h)||/(^|\\.)(?:g\\.co|goo\\.gl)$/.test(h);}
+function isGoogleDirectHost(h){return false;}
 function googleDirectUrl(u){
   try{
     var s=String(u==null?"":u).trim();if(!s)return "";
@@ -3499,13 +3495,7 @@ a{display:inline-flex;align-items:center;justify-content:center;margin-top:17px;
 }
 
 function isGoogleSignInNavigation(target, request, method, destHeader) {
-  if (method !== 'GET') return false;
-  if (target.hostname.toLowerCase() !== 'accounts.google.com') return false;
-  const navDest = destHeader === '' || destHeader === 'document' || destHeader === 'iframe' || destHeader === 'frame';
-  if (!navDest) return false;
-  const accept = (request.headers.get('accept') || '').toLowerCase();
-  if (accept && !accept.includes('text/html') && !accept.includes('*/*')) return false;
-  return /^\/(?:v3\/signin|ServiceLogin|signin|AccountChooser|AddSession|accounts\/ServiceLogin|accounts\/SetSID|o\/oauth2|logincallback)(?:\/|$)/i.test(target.pathname);
+  return false;
 }
 
 function googleSignInBridgeHtml(target) {
@@ -3829,7 +3819,8 @@ async function handleProxy(request, url, targetUrl, options) {
   for (const [key, value] of request.headers) {
     const lower = key.toLowerCase();
     if (skipForwardHeaders.has(lower)) continue;
-    if (lower.startsWith('cf-') || lower.startsWith('sec-fetch-') || lower.startsWith('proxy-') || lower.startsWith('x-cynthia') || lower.startsWith('x-proxied')) continue;
+    if (lower.startsWith('cf-') || lower.startsWith('proxy-') || lower.startsWith('x-cynthia') || lower.startsWith('x-proxied')) continue;
+    if (lower.startsWith('sec-fetch-')) continue;
     upstreamHeaders.set(key, value);
   }
 
@@ -8691,7 +8682,7 @@ function openMenu(){
   html+='</div>';
   html+='<div class="bmenu-section">';
   html+=menuRow('account','◉',cCurrentAccount()?('@'+(cCurrentAccount().handle||cCurrentAccount().username)):'Sign in',{sub:cCurrentAccount()?'Cynthia account · synced across devices':'Log in inside Cynthia'});
-  html+=menuRow('google','G','Google / YouTube',{sub:'Sign in to YouTube inside Cynthia'});
+  html+=menuRow('google','G','YouTube',{sub:'Opens YouTube inside Cynthia'});
   html+=menuRow('new-private','◐','New private tab',{kbd:'Ctrl ⇧ N'});
   html+=menuRow('history','◷','History',{kbd:'Ctrl H'});
   html+=menuRow('theme','⚙','Settings');
@@ -10786,7 +10777,7 @@ var CUSTOM_ENGINES_KEY='px_custom_engines_v1';
 var BUILTIN_ENGINE_LIST=[['bing','Bing'],['wiby','Wiby'],['wikipedia','Wikipedia'],['duckduckgo','DuckDuckGo'],['brave','Brave Search']];
 function getCustomEngines(){var l=bGet(CUSTOM_ENGINES_KEY,[]);if(!Array.isArray(l))return [];return l.filter(function(e){return e&&e.id&&e.name&&e.url;}).slice(0,20);}
 function saveCustomEngines(l){bSet(CUSTOM_ENGINES_KEY,l.slice(0,20));syncEngineSelects();}
-function isGoogleDirectHost(h){h=String(h||'').toLowerCase();return /(^|\\.)google\\.(?:com(?:\\.[a-z]{2})?|co\\.[a-z]{2}|[a-z]{2,3})$/.test(h)||/(^|\\.)(?:googleapis|gstatic|googleusercontent|gmail|googlemail|withgoogle|ggpht)\\.com$/.test(h)||/(^|\\.)(?:g\\.co|goo\\.gl)$/.test(h);}
+function isGoogleDirectHost(h){return false;}
 function googleDirectFromHref(href){
   try{
     var s=String(href||'').trim();if(!s)return '';
@@ -12469,10 +12460,7 @@ function openGoogleAuthPopup(url){
   return false;
 }
 function openGoogleSignIn(){
-  if(cGoogleExtReady){
-    try{window.postMessage({source:'cynthia-page',type:'google-login'},'*');cToast('Opening a secure sign-in popup — Cynthia stays open behind it');return;}catch(e){}
-  }
-  openGoogleConnectModal();
+  try{if(typeof navigateActive==='function')navigateActive('/p/https://www.youtube.com/');else location.href='/p/https://www.youtube.com/';}catch(e){try{location.href='/p/https://www.youtube.com/';}catch(e2){}}
 }
 function openGoogleConnectModal(){
   var ready=cGoogleExtReady;
