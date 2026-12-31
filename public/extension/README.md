@@ -15,11 +15,10 @@ extension lets you sign into any Google account inside Cynthia.
 
 Google blocks password sign-in inside proxy pages. With the companion extension:
 
-1. Open Google, Gmail, YouTube or any Google site through Cynthia Browser.
-2. Click **Sign in with Google** (or the Google button on Cynthia's home page).
-3. Sign in with any Google account on Google's real page in the tab that opens.
-4. Cynthia mirrors the Google/YouTube session into the proxy automatically, so
-   Gmail, YouTube, Drive and Google stay signed in through Cynthia.
+1. Open YouTube inside Cynthia Browser (or click **Google / YouTube** in Cynthia's browser menu).
+2. Sign in with your Google account on Google's real sign-in page in the tab that opens.
+3. Cynthia mirrors the Google/YouTube session into the proxy automatically, so
+   YouTube stays signed in inside Cynthia Browser.
 
 Cookie values never leave your browser: the extension copies cookies between
 Google's own domain and Cynthia's proxy origin. Your password is only typed on

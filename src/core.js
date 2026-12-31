@@ -765,8 +765,8 @@ function isGoogleDirectHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');
   if (!h) return false;
   return /(^|\.)google\.(?:com(?:\.[a-z]{2})?|co\.[a-z]{2}|[a-z]{2,3})$/.test(h) ||
-    /(^|\.)(?:googleapis|gstatic|googleusercontent|googlevideo|youtube|youtube-nocookie|gmail|googlemail|withgoogle|ggpht|ytimg)\.com$/.test(h) ||
-    /(^|\.)(?:youtu\.be|g\.co|goo\.gl)$/.test(h);
+    /(^|\.)(?:googleapis|gstatic|googleusercontent|gmail|googlemail|withgoogle|ggpht)\.com$/.test(h) ||
+    /(^|\.)(?:g\.co|goo\.gl)$/.test(h);
 }
 
 function rewriteTag(rawTag, tagName, base, options = {}) {
@@ -1345,7 +1345,7 @@ function fixSourcePath(a){
     }
   }catch(e){}
 }
-function isGoogleDirectHost(h){h=String(h||"").toLowerCase();return /(^|\\.)google\\.(?:com(?:\\.[a-z]{2})?|co\\.[a-z]{2}|[a-z]{2,3})$/.test(h)||/(^|\\.)(?:googleapis|gstatic|googleusercontent|googlevideo|youtube|youtube-nocookie|gmail|googlemail|withgoogle|ggpht|ytimg)\\.com$/.test(h)||/(^|\\.)(?:youtu\\.be|g\\.co|goo\\.gl)$/.test(h);}
+function isGoogleDirectHost(h){h=String(h||"").toLowerCase();return /(^|\\.)google\\.(?:com(?:\\.[a-z]{2})?|co\\.[a-z]{2}|[a-z]{2,3})$/.test(h)||/(^|\\.)(?:googleapis|gstatic|googleusercontent|gmail|googlemail|withgoogle|ggpht)\\.com$/.test(h)||/(^|\\.)(?:g\\.co|goo\\.gl)$/.test(h);}
 function googleDirectUrl(u){
   try{
     var s=String(u==null?"":u).trim();if(!s)return "";
@@ -8694,7 +8694,7 @@ function openMenu(){
   html+='</div>';
   html+='<div class="bmenu-section">';
   html+=menuRow('account','◉',cCurrentAccount()?('@'+(cCurrentAccount().handle||cCurrentAccount().username)):'Sign in',{sub:cCurrentAccount()?'Cynthia account · synced across devices':'Log in inside Cynthia'});
-  html+=menuRow('google','G','Google account',{sub:'Opens Google in a normal tab'});
+  html+=menuRow('google','G','Google / YouTube',{sub:'Sign in to YouTube inside Cynthia'});
   html+=menuRow('new-private','◐','New private tab',{kbd:'Ctrl ⇧ N'});
   html+=menuRow('history','◷','History',{kbd:'Ctrl H'});
   html+=menuRow('theme','⚙','Settings');
@@ -10787,7 +10787,7 @@ var CUSTOM_ENGINES_KEY='px_custom_engines_v1';
 var BUILTIN_ENGINE_LIST=[['bing','Bing'],['wiby','Wiby'],['wikipedia','Wikipedia'],['duckduckgo','DuckDuckGo'],['brave','Brave Search']];
 function getCustomEngines(){var l=bGet(CUSTOM_ENGINES_KEY,[]);if(!Array.isArray(l))return [];return l.filter(function(e){return e&&e.id&&e.name&&e.url;}).slice(0,20);}
 function saveCustomEngines(l){bSet(CUSTOM_ENGINES_KEY,l.slice(0,20));syncEngineSelects();}
-function isGoogleDirectHost(h){h=String(h||'').toLowerCase();return /(^|\\.)google\\.(?:com(?:\\.[a-z]{2})?|co\\.[a-z]{2}|[a-z]{2,3})$/.test(h)||/(^|\\.)(?:googleapis|gstatic|googleusercontent|googlevideo|youtube|youtube-nocookie|gmail|googlemail|withgoogle|ggpht|ytimg)\\.com$/.test(h)||/(^|\\.)(?:youtu\\.be|g\\.co|goo\\.gl)$/.test(h);}
+function isGoogleDirectHost(h){h=String(h||'').toLowerCase();return /(^|\\.)google\\.(?:com(?:\\.[a-z]{2})?|co\\.[a-z]{2}|[a-z]{2,3})$/.test(h)||/(^|\\.)(?:googleapis|gstatic|googleusercontent|gmail|googlemail|withgoogle|ggpht)\\.com$/.test(h)||/(^|\\.)(?:g\\.co|goo\\.gl)$/.test(h);}
 function googleDirectFromHref(href){
   try{
     var s=String(href||'').trim();if(!s)return '';
@@ -11815,6 +11815,8 @@ function openAccountModal(mode,notice){
   html+='<div class="c-acct-err" id="c-auth-err"></div>';
   html+='<button type="submit" class="c-acct-btn" id="c-auth-submit">Create account</button>';
   html+='</form>';
+  html+='<div class="b-m-note" style="margin:14px 0 0;text-align:center;line-height:1.5">Want YouTube signed in inside Cynthia too?</div>';
+  html+='<button type="button" class="c-acct-btn" id="c-auth-google" style="margin-top:8px">Sign in with Google / YouTube</button>';
   openShellModal({eyebrow:'Cynthia account',title:'Cynthia Account',sub:'Your handle, chats and leaderboard entry in one place across every device.',narrow:true,body:html,onMount:function(body){
     var tab=mode;
     var userInput=body.querySelector('#c-auth-user');
@@ -11825,6 +11827,7 @@ function openAccountModal(mode,notice){
     var errEl=body.querySelector('#c-auth-err');
     var submitBtn=body.querySelector('#c-auth-submit');
     var handleTouched=false;
+    var gbtn=body.querySelector('#c-auth-google');if(gbtn)gbtn.addEventListener('click',function(){closeShellModal();openGoogleSignIn();});
     function showErr(m){if(errEl)errEl.textContent=m||'';}
     function setMode(m){
       tab=m;
@@ -12460,11 +12463,28 @@ window.addEventListener('message',function(e){
 function cGooglePing(){try{window.postMessage({source:'cynthia-page',type:'ping'},'*');}catch(e){}}
 function openGoogleSignIn(){
   if(cGoogleExtReady){
-    try{window.postMessage({source:'cynthia-page',type:'google-login'},'*');cToast('Opening Google sign-in — companion syncs it into Cynthia');return;}catch(e){}
+    try{window.postMessage({source:'cynthia-page',type:'google-login'},'*');cToast('Sign in to Google/YouTube in the tab that opens — Cynthia syncs it automatically');return;}catch(e){}
   }
-  var url='https://www.google.com/';
-  try{window.open(url,'_blank','noopener');}catch(e){try{location.href=url;}catch(e2){}}
-  cToast('Opened Google in a normal tab — sign in there');
+  openGoogleConnectModal();
+}
+function openGoogleConnectModal(){
+  var ready=cGoogleExtReady;
+  var st=cGoogleStatus&&cGoogleStatus.loggedIn;
+  var html='<div class="b-m-note" style="line-height:1.65">Google blocks its sign-in page inside proxies, so Cynthia uses a tiny one-time companion extension to carry your real Google/YouTube session into Cynthia.</div>';
+  if(ready){
+    html+='<div class="b-m-note" style="margin-top:10px;color:#a9e8c4">Companion extension connected'+(st?' · Google session synced':'')+'.</div>';
+    html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button type="button" class="b-m-btn primary" id="c-g-open">Open YouTube sign-in</button><button type="button" class="b-m-btn" id="c-g-sync">Sync now</button></div>';
+  }else{
+    html+='<ol class="b-m-note" style="line-height:1.7;margin:10px 0 0;padding-left:18px"><li>Download the companion zip below and unzip it.</li><li>Open <b>chrome://extensions</b> and turn on <b>Developer mode</b>.</li><li>Click <b>Load unpacked</b> and pick the unzipped folder.</li><li>Come back here and tap <b>Check again</b>.</li></ol>';
+    html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><a class="b-m-btn primary" href="/extension/cynthia-browser-opener.zip" download>Download companion</a><button type="button" class="b-m-btn" id="c-g-check">Check again</button></div>';
+    html+='<div style="margin-top:8px"><button type="button" class="b-m-btn" id="c-g-paste">No extension? Paste cookies instead</button></div>';
+  }
+  openShellModal({eyebrow:'Google / YouTube',title:'Sign in to Google for YouTube',sub:'Sign in once, then YouTube stays signed in inside Cynthia.',narrow:true,body:html,onMount:function(body){
+    var op=body.querySelector('#c-g-open');if(op)op.addEventListener('click',function(){closeShellModal();try{window.postMessage({source:'cynthia-page',type:'google-login'},'*');}catch(e){}cToast('Opening Google/YouTube sign-in — finish there, then come back and reload YouTube');});
+    var sy=body.querySelector('#c-g-sync');if(sy)sy.addEventListener('click',function(){try{window.postMessage({source:'cynthia-page',type:'google-sync'},'*');}catch(e){}cToast('Syncing Google/YouTube session into Cynthia…');});
+    var ck=body.querySelector('#c-g-check');if(ck)ck.addEventListener('click',function(){try{window.postMessage({source:'cynthia-page',type:'ping'},'*');}catch(e){}setTimeout(function(){closeShellModal();openGoogleSignIn();},350);});
+    var pst=body.querySelector('#c-g-paste');if(pst)pst.addEventListener('click',function(){closeShellModal();openGoogleCookieImport();});
+  }});
 }
 function cGoogleParseCookies(text){
   var map={},s=String(text||''),m,found=false;
@@ -17897,8 +17917,8 @@ function renderToolsPage({ runtime, origin, features }) {
   const extManifest = `{
   "manifest_version": 3,
   "name": "Cynthia Browser Companion",
-  "version": "1.1.1",
-  "description": "Open tabs through Cynthia Browser and keep your Google sign-in synced inside Cynthia's proxy.",
+  "version": "1.1.2",
+  "description": "Open tabs through Cynthia Browser and keep your Google/YouTube sign-in synced inside Cynthia's proxy.",
   "action": { "default_title": "Open in Cynthia Browser" },
   "background": { "service_worker": "background.js" },
   "permissions": ["activeTab", "cookies", "storage"],
