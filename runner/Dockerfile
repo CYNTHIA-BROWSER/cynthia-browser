@@ -19,4 +19,4 @@ COPY server.js viewer.html ./
 
 ENV NODE_ENV=production PORT=10000
 EXPOSE 10000
-CMD ["xvfb-run", "-a", "--server-args=-screen 0 1440x900x24", "node", "server.js"]
+CMD ["node", "server.js"]

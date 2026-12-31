@@ -22,7 +22,7 @@ async function ensureBrowser() {
   if (launching) return launching;
   launching = chromium.launch({
     executablePath: CHROME_PATH,
-    headless: false,
+    headless: process.env.HEADLESS === '0' ? false : true,
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
