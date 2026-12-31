@@ -3485,8 +3485,7 @@ function googleDirectLandingHtml(target) {
   } catch {
     /* keep original href */
   }
-  const json = JSON.stringify(href).replace(/</g, '\\u003c');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Opening Google…</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google direct · Cynthia Browser</title>
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}html,body{height:100%;margin:0}
 body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef1ff;background:radial-gradient(1000px 600px at 20% 0%,rgba(124,112,255,.22),transparent 60%),#05060d;display:grid;place-items:center;padding:20px}
@@ -3495,10 +3494,7 @@ body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-ser
 h1{margin:14px 0 8px;font-size:23px;letter-spacing:-.02em}p{margin:0;color:#9da6c6;font-size:13px;line-height:1.6}
 a{display:inline-flex;align-items:center;justify-content:center;margin-top:17px;min-height:44px;padding:0 20px;border-radius:13px;background:linear-gradient(135deg,#8f86ff,#6e7dff);color:#fff;font:650 13px/1.2 inherit;text-decoration:none}
 .hint{margin-top:11px;font-size:10.5px;color:#7b84a3}
-</style></head><body><main class="card"><span class="badge">Cynthia Browser · Google direct</span><h1>Opening Google…</h1><p>Google sites open directly in a normal browser tab so you can sign in normally with any account — no extension or cookie pasting.</p><a id="g-open" href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer">Open Google directly</a><p class="hint">If nothing opens automatically, click the button above.</p></main>
-<script>
-(function(){var u=${json};var w=null;try{w=window.open(u,'_blank','noopener');}catch(e){}if(!w){setTimeout(function(){try{if(window.top!==window){window.top.location.href=u;}else{location.href=u;}}catch(e){try{location.href=u;}catch(e2){}}},120);}})();
-</script></body></html>`;
+</style></head><body><main class="card"><span class="badge">Cynthia Browser · Google direct</span><h1>Google opens in a normal tab</h1><p>Google sites open directly in a normal browser tab so you can sign in normally with any account — no extension or cookie pasting.</p><a id="g-open" href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer">Open Google directly</a><p class="hint">Cynthia will stay right here until you click the button above.</p></main></body></html>`;
 }
 
 function isGoogleSignInNavigation(target, request, method, destHeader) {
@@ -16471,15 +16467,16 @@ var restoreLaunch=bGet('px_startup_restore_v1',false);
 if(saved&&saved.tabs.length){
   var list=saved.tabs.slice(0,20);
   var activeIdx=Math.max(0,Math.min(list.length-1,parseInt(saved.active,10)||0));
+  var startHome=restoreLaunch?!!saved.home:true;
   var chosen=null;
   for(var i=0;i<list.length;i++){
     var item=list[i]||{};var up=safePath(item.url);
     var isActive=i===activeIdx;
-    var tb=newTab(up,false,{title:item.title||'',pinned:!!item.pinned,zoom:item.zoom,lazy:!!up&&!isActive,group:item.group||'',newTabView:!up});
+    var tb=newTab(up,false,{title:item.title||'',pinned:!!item.pinned,zoom:item.zoom,lazy:!!up&&(startHome||!isActive),group:item.group||'',newTabView:!up});
     if(isActive)chosen=tb;
   }
   booting=false;
-  state.home=restoreLaunch?!!saved.home:true;
+  state.home=startHome;
   if(!chosen)chosen=state.tabs[0];
   if(chosen){state.active=chosen.id;ensureJarForActive(chosen);}
   paintPanes();renderTabs();paintChrome(true);
