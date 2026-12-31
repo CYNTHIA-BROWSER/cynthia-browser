@@ -1351,18 +1351,6 @@ function googleDirectUrl(u){
   }catch(e){}
   return "";
 }
-function liveAuthTarget(u){
-  try{
-    var s=String(u==null?"":u).trim();if(!s)return "";
-    var a=new URL(s,T);
-    if(a.hostname==="accounts.google.com")return a.href;
-    if(a.origin===O&&a.pathname.indexOf(P)===0){
-      var inner=new URL(a.pathname.slice(P.length)+a.search);
-      if(inner.hostname==="accounts.google.com")return inner.href;
-    }
-  }catch(e){}
-  return "";
-}
 function prox(u,block){
   u=String(u==null?"":u).trim();
   if(!u||u.charAt(0)==="#")return u;
@@ -1781,7 +1769,7 @@ try{if(navigator&&navigator.sendBeacon){var _b=navigator.sendBeacon.bind(navigat
     }
   }catch(e){}
 function openGoogleDirectGd(gd){try{var gu=new URL(gd);if(gu.hostname.toLowerCase()==="accounts.google.com"){try{if(window.top&&window.top!==window&&typeof window.top.openGoogleAuthPopup==="function"){window.top.openGoogleAuthPopup(gd);return false;}}catch(e){}}}catch(e){}try{_o.call(window,gd,"_blank","noopener");}catch(e2){}return false;}
-try{if(window.open){var _o=window.open;window.open=function(){var a=Array.prototype.slice.call(arguments);if(a.length>0&&a[0]!=null){var la=liveAuthTarget(a[0]);if(la){try{location.href="/live?url="+encodeURIComponent(la);}catch(e){}return null;}var gd=googleDirectUrl(a[0]);if(gd){return openGoogleDirectGd(gd);}var p=prox(a[0],true);if(p===false)return null;a[0]=p;}return _o.apply(window,a);};}}catch(e){}
+try{if(window.open){var _o=window.open;window.open=function(){var a=Array.prototype.slice.call(arguments);if(a.length>0&&a[0]!=null){var gd=googleDirectUrl(a[0]);if(gd){return openGoogleDirectGd(gd);}var p=prox(a[0],true);if(p===false)return null;a[0]=p;}return _o.apply(window,a);};}}catch(e){}
 try{if(navigator.serviceWorker&&navigator.serviceWorker.register){var _sw=function(){return Promise.reject(new Error("Service workers are disabled inside Cynthia Browser"));};try{Object.defineProperty(ServiceWorkerContainer.prototype,"register",{configurable:true,writable:true,value:_sw});}catch(e){navigator.serviceWorker.register=_sw;}}}catch(e){}
 try{["pushState","replaceState"].forEach(function(n){var orig=history[n];if(!orig)return;history[n]=function(s,t,u){
   if(u!==undefined&&u!==null){
@@ -1801,7 +1789,6 @@ try{document.addEventListener("click",function(e){
   var raw=a.getAttribute("href");if(!raw||raw.charAt(0)==="#"||/^(javascript|mailto|tel|sms|data|blob|magnet):/i.test(raw))return;
   var dest;try{dest=new URL(a.href);}catch(err){return;}
   if(dest.origin===O&&dest.pathname.indexOf(P)===0)return;
-  var la=liveAuthTarget(raw);if(la){e.preventDefault();e.stopImmediatePropagation();try{location.href="/live?url="+encodeURIComponent(la);}catch(err){}return;}
   var gd=googleDirectUrl(raw);if(gd){e.preventDefault();e.stopImmediatePropagation();openGoogleDirectGd(gd);return;}
   var target=prox(raw);
   if(a.target==="_blank"){e.preventDefault();window.open(target,"_blank","noopener");}
@@ -8696,7 +8683,6 @@ function openMenu(){
   html+='<div class="bmenu-section">';
   html+=menuRow('account','◉',cCurrentAccount()?('@'+(cCurrentAccount().handle||cCurrentAccount().username)):'Sign in',{sub:cCurrentAccount()?'Cynthia account · synced across devices':'Log in inside Cynthia'});
   html+=menuRow('google','G','YouTube',{sub:'Opens YouTube inside Cynthia'});
-  html+=menuRow('live','▣','Live Chrome',{sub:'Real server-side browser — sign in inside Cynthia'});
   html+=menuRow('new-private','◐','New private tab',{kbd:'Ctrl ⇧ N'});
   html+=menuRow('history','◷','History',{kbd:'Ctrl H'});
   html+=menuRow('theme','⚙','Settings');
@@ -8801,7 +8787,6 @@ function menuAction(act,idx,btn){
   if(act==='find')openFind();
   else if(act==='account'){if(cCurrentAccount())openProfileModal();else openAccountModal('signin');}
   else if(act==='google')openGoogleSignIn();
-else if(act==='live'){closeMenu();try{navigateActive('/live');}catch(e){}}
   else if(act==='focus')toggleFocus();
   else if(act==='duplicate')duplicateTab(tab);
   else if(act==='pin')togglePin(tab);
@@ -12475,7 +12460,7 @@ function openGoogleAuthPopup(url){
   return false;
 }
 function openGoogleSignIn(){
-  try{if(typeof navigateActive==='function')navigateActive('/live?url='+encodeURIComponent('https://www.youtube.com/'));else location.href='/live?url='+encodeURIComponent('https://www.youtube.com/');}catch(e){try{location.href='/live?url='+encodeURIComponent('https://www.youtube.com/');}catch(e2){}}
+  try{if(typeof navigateActive==='function')navigateActive('/p/https://www.youtube.com/');else location.href='/p/https://www.youtube.com/';}catch(e){try{location.href='/p/https://www.youtube.com/';}catch(e2){}}
 }
 function openGoogleConnectModal(){
   var ready=cGoogleExtReady;
@@ -17249,12 +17234,6 @@ function engineOptions(selected, { disabled = false } = {}) {
     .join('');
 }
 
-function renderLiveChromePage(targetUrl) {
-  const base = 'https://cynthia-browser-runner.onrender.com/';
-  const src = base + (targetUrl ? '?url=' + encodeURIComponent(targetUrl) : '');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cynthia · Live Chrome</title><style>html,body{margin:0;height:100%;background:#05060c;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0;background:#05060c}</style></head><body><iframe id="live" src="${escapeAttr(src)}" allow="clipboard-read; clipboard-write; fullscreen; autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></body></html>`;
-}
-
 function renderHome({ runtime }) {
   const content = `
 <div class="browser home-view" id="browser">
@@ -20290,14 +20269,6 @@ export async function handleRequest(request, options = {}) {
         { link: shellPreloadLink({ browser: true }) }
       );
     }
-    if (path === '/live' || path === '/live-chrome') return new Response(renderLiveChromePage(url.searchParams.get('url') || ''), {
-      status: 200,
-      headers: {
-        'content-type': 'text/html; charset=utf-8',
-        'cache-control': 'no-store',
-        'content-security-policy': "default-src 'self'; frame-src https://cynthia-browser-runner.onrender.com; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
-      },
-    });
     if (path === '/search') return await handleSearch(request, url, options);
     if (path === '/compare') return await handleCompare(request, url, options);
     if (path === '/library' || path === '/bookmarks') {
