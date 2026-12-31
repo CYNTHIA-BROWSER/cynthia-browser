@@ -4,7 +4,7 @@
 //    so Google services stay signed in through the proxy. Cookie values never leave
 //    the browser: they are copied between origins the browser already trusts.
 
-const VERSION = '1.1.2';
+const VERSION = '1.1.3';
 const PROXY_TARGETS = [
   'https://cynthia-browser.pages.dev',
   'https://cynthia-browser.crookshanksgamingyt.workers.dev',
@@ -205,8 +205,26 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
 });
 
 async function openGoogleLogin() {
-  const tab = await chrome.tabs.create({ url: LOGIN_URL, active: true });
-  return { ok: true, tabId: tab && tab.id };
+  let bounds = { left: 100, top: 100, width: 620, height: 760 };
+  try {
+    const win = await chrome.windows.getLastFocused();
+    if (win && typeof win.left === 'number' && typeof win.top === 'number') {
+      const w = 520, h = Math.min(740, Math.max(560, win.height - 80));
+      bounds = {
+        left: Math.max(0, Math.round(win.left + Math.max(0, (win.width - w) / 2))),
+        top: Math.max(0, Math.round(win.top + Math.max(0, (win.height - h) / 2))),
+        width: w,
+        height: h,
+      };
+    }
+  } catch {}
+  try {
+    const popup = await chrome.windows.create({ url: LOGIN_URL, type: 'popup', focused: true, ...bounds });
+    return { ok: true, windowId: popup && popup.id };
+  } catch {
+    const tab = await chrome.tabs.create({ url: LOGIN_URL, active: true });
+    return { ok: true, tabId: tab && tab.id };
+  }
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {

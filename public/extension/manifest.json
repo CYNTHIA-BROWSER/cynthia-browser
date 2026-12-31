@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cynthia Browser Companion",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "Open tabs through Cynthia Browser and keep your Google sign-in synced inside Cynthia's proxy.",
   "action": { "default_title": "Open in Cynthia Browser" },
   "background": { "service_worker": "background.js" },

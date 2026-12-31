@@ -1772,7 +1772,8 @@ try{if(navigator&&navigator.sendBeacon){var _b=navigator.sendBeacon.bind(navigat
       }
     }
   }catch(e){}
-try{if(window.open){var _o=window.open;window.open=function(){var a=Array.prototype.slice.call(arguments);if(a.length>0&&a[0]!=null){var gd=googleDirectUrl(a[0]);if(gd){a[0]=gd;}else{var p=prox(a[0],true);if(p===false)return null;a[0]=p;}}return _o.apply(window,a);};}}catch(e){}
+function openGoogleDirectGd(gd){try{var gu=new URL(gd);if(gu.hostname.toLowerCase()==="accounts.google.com"){try{if(window.top&&window.top!==window&&typeof window.top.openGoogleAuthPopup==="function"){window.top.openGoogleAuthPopup(gd);return false;}}catch(e){}}}catch(e){}try{_o.call(window,gd,"_blank","noopener");}catch(e2){}return false;}
+try{if(window.open){var _o=window.open;window.open=function(){var a=Array.prototype.slice.call(arguments);if(a.length>0&&a[0]!=null){var gd=googleDirectUrl(a[0]);if(gd){return openGoogleDirectGd(gd);}var p=prox(a[0],true);if(p===false)return null;a[0]=p;}return _o.apply(window,a);};}}catch(e){}
 try{if(navigator.serviceWorker&&navigator.serviceWorker.register){var _sw=function(){return Promise.reject(new Error("Service workers are disabled inside Cynthia Browser"));};try{Object.defineProperty(ServiceWorkerContainer.prototype,"register",{configurable:true,writable:true,value:_sw});}catch(e){navigator.serviceWorker.register=_sw;}}}catch(e){}
 try{["pushState","replaceState"].forEach(function(n){var orig=history[n];if(!orig)return;history[n]=function(s,t,u){
   if(u!==undefined&&u!==null){
@@ -1792,7 +1793,7 @@ try{document.addEventListener("click",function(e){
   var raw=a.getAttribute("href");if(!raw||raw.charAt(0)==="#"||/^(javascript|mailto|tel|sms|data|blob|magnet):/i.test(raw))return;
   var dest;try{dest=new URL(a.href);}catch(err){return;}
   if(dest.origin===O&&dest.pathname.indexOf(P)===0)return;
-  var gd=googleDirectUrl(raw);if(gd){e.preventDefault();e.stopImmediatePropagation();try{window.open(gd,"_blank","noopener");}catch(err){}return;}
+  var gd=googleDirectUrl(raw);if(gd){e.preventDefault();e.stopImmediatePropagation();openGoogleDirectGd(gd);return;}
   var target=prox(raw);
   if(a.target==="_blank"){e.preventDefault();window.open(target,"_blank","noopener");}
   else{a.setAttribute("href",target);}
@@ -1806,8 +1807,8 @@ try{document.addEventListener("submit",function(e){
     if(String(f.method||"get").toLowerCase()==="get"){
       var fd=new FormData(f);fd.forEach(function(v,k){u.searchParams.set(k,v);});
     }
-    window.open(u.href,"_blank","noopener");
-  }catch(err){try{window.open(gd,"_blank","noopener");}catch(e2){}}
+    openGoogleDirectGd(u.href);
+  }catch(err){openGoogleDirectGd(gd);}
 },true);}catch(e){}
 try{
   var d=Object.getOwnPropertyDescriptor(Document.prototype,"cookie");
@@ -6466,10 +6467,6 @@ html.px-frame .bg-aurora{opacity:.22!important}
 .c-nav-pill{height:28px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:rgba(214,220,255,.7);font:inherit;font-size:10px;font-weight:650;cursor:pointer;white-space:nowrap;transition:background .16s,color .16s}
 .c-nav-pill:hover{background:rgba(160,170,255,.12);color:#fff}
 .c-signin{height:34px;padding:0 14px;border:1px solid rgba(160,175,255,.14);background:rgba(150,165,255,.07);color:#f1f3ff;font-size:10px;font-weight:700;border-radius:999px}
-.c-home-account{position:absolute;top:clamp(10px,2vh,18px);right:clamp(12px,2vw,22px);z-index:60;display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px 0 11px;border-radius:999px;border:1px solid rgba(160,175,255,.2);background:rgba(8,11,22,.72);-webkit-backdrop-filter:blur(22px) saturate(150%);backdrop-filter:blur(22px) saturate(150%);color:#f2f4ff;font:inherit;font-size:10.5px;font-weight:750;letter-spacing:.01em;cursor:pointer;box-shadow:0 16px 40px -24px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.08);transition:background .18s,border-color .18s,transform .18s,box-shadow .2s}
-.c-home-account svg{width:15px;height:15px;color:#cfd4ff}
-.c-home-account:hover{background:rgba(22,27,52,.88);border-color:rgba(180,185,255,.4);transform:translateY(-2px);box-shadow:0 18px 44px -20px rgba(120,110,255,.55),inset 0 1px 0 rgba(255,255,255,.12)}
-.c-home-account:active{transform:translateY(0) scale(.97)}
 .c-signin:hover{background:rgba(150,165,255,.16);border-color:rgba(180,185,255,.32)}
 .c-nav-icons{display:flex;align-items:center;gap:1px;padding:3px;border-radius:999px;background:rgba(6,9,18,.45);border:1px solid rgba(160,175,255,.09)}
 .c-icon-btn{width:28px;height:28px;padding:0;border:0;border-radius:999px;background:transparent;color:rgba(212,219,255,.68);display:grid;place-items:center;cursor:pointer;transition:background .16s,color .16s}
@@ -8293,7 +8290,7 @@ function navigateActive(path){
   if(typeof v7KillBlocked==='function' && v7KillBlocked(path)){v7KillNotice();return;}
   if(typeof v7ApplySiteRoute==='function' && v7ApplySiteRoute(path))return;
   var directTarget=directBypassTarget(path);
-  if(directTarget){try{window.open(directTarget,'_blank','noopener');}catch(e){}if(PX.toast){var dh='';try{dh=new URL(directTarget).hostname.replace(/^www\\./,'');}catch(e){}PX.toast(isGoogleDirectHost(dh)?('Opening '+dh+' directly in a normal tab — sign in normally there'):('Direct mode — opened '+(hostOf(directTarget)||'site')+' without the proxy (your IP is visible)'),{duration:2800});}return;}
+  if(directTarget){var dhost='';try{dhost=new URL(directTarget).hostname.toLowerCase();}catch(e){}if(dhost==='accounts.google.com'){openGoogleAuthPopup(directTarget);if(PX.toast)PX.toast('Opening secure Google sign-in popup — Cynthia stays open',{duration:2400});return;}try{window.open(directTarget,'_blank','noopener');}catch(e){}if(PX.toast){var dh='';try{dh=new URL(directTarget).hostname.replace(/^www\\./,'');}catch(e){}PX.toast(isGoogleDirectHost(dh)?('Opening '+dh+' directly in a normal tab — sign in normally there'):('Direct mode — opened '+(hostOf(directTarget)||'site')+' without the proxy (your IP is visible)'),{duration:2800});}return;}
   var tab=activeTab();if(!tab)tab=newTab('',true,{newTabView:true});
   loadUrl(tab,path);
 }
@@ -8931,8 +8928,10 @@ function bindFrame(tab,doc){
         var gd=googleDirectFromHref(href);
         if(gd){
           ev.preventDefault();ev.stopImmediatePropagation();
-          try{window.open(gd,'_blank','noopener');}catch(e){}
-          try{if(PX.toast)PX.toast('Opening '+(hostOf(gd)||'Google')+' directly in a normal tab',{duration:2200});}catch(e){}
+          var gh='';try{gh=new URL(gd).hostname.toLowerCase();}catch(e){}
+          var isLogin=gh==='accounts.google.com';
+          if(isLogin)openGoogleAuthPopup(gd);else try{window.open(gd,'_blank','noopener');}catch(e){}
+          try{if(PX.toast)PX.toast(isLogin?'Opening secure Google sign-in popup — Cynthia stays open':'Opening '+(hostOf(gd)||'Google')+' directly in a normal tab',{duration:2400});}catch(e){}
           return;
         }
         var tgt=String(a.getAttribute('target')||'').toLowerCase();
@@ -11719,8 +11718,6 @@ function cUpdateAccountUI(){
   var label=a?('@'+(a.handle||a.username)):'Sign in';
   var btn=document.getElementById('c-signin');
   if(btn){btn.textContent=label;btn.title=a?'Open your Cynthia profile':'Sign in or create an account';}
-  var hb=document.getElementById('c-home-account');
-  if(hb){hb.title=a?'Open your Cynthia profile':'Sign in or create a Cynthia account';var hl=document.getElementById('c-home-account-label');if(hl)hl.textContent=label;}
 }
 function cIsJoined(){try{return localStorage.getItem('px_c_joined_v1')==='1';}catch(e){return false;}}
 function cSetJoined(on){try{if(on)localStorage.setItem('px_c_joined_v1','1');else localStorage.removeItem('px_c_joined_v1');}catch(e){}}
@@ -12461,9 +12458,19 @@ window.addEventListener('message',function(e){
   }
 });
 function cGooglePing(){try{window.postMessage({source:'cynthia-page',type:'ping'},'*');}catch(e){}}
+function openGoogleAuthPopup(url){
+  try{
+    var w=520,h=700,left=0,top=0;
+    try{left=Math.max(0,Math.round((window.screenX||0)+((window.outerWidth||w)-w)/2));top=Math.max(0,Math.round((window.screenY||0)+((window.outerHeight||h)-h)/2));}catch(e){}
+    window.open(url,'cynthia_google_login','popup=yes,width='+w+',height='+h+',left='+left+',top='+top+',noopener');
+    return true;
+  }catch(e){}
+  try{window.open(url,'_blank','noopener');return true;}catch(e2){}
+  return false;
+}
 function openGoogleSignIn(){
   if(cGoogleExtReady){
-    try{window.postMessage({source:'cynthia-page',type:'google-login'},'*');cToast('Sign in to Google/YouTube in the tab that opens — Cynthia syncs it automatically');return;}catch(e){}
+    try{window.postMessage({source:'cynthia-page',type:'google-login'},'*');cToast('Opening a secure sign-in popup — Cynthia stays open behind it');return;}catch(e){}
   }
   openGoogleConnectModal();
 }
@@ -12553,7 +12560,6 @@ function cBindNav(){
   });
   var ver=byId('c-brand-ver');if(ver)ver.addEventListener('click',function(e){e.stopPropagation();openChangelog();});
   var sign=byId('c-signin');if(sign)sign.addEventListener('click',function(){if(cCurrentAccount())openProfileModal();else openAccountModal('signin');});
-  var homeAccount=byId('c-home-account');if(homeAccount)homeAccount.addEventListener('click',function(){if(cCurrentAccount())openProfileModal();else openAccountModal('signin');});
   var gsign=byId('c-google-signin');if(gsign)gsign.addEventListener('click',openGoogleSignIn);
   var theme=byId('c-theme');if(theme)theme.addEventListener('click',function(){
     var cur='dark';try{cur=localStorage.getItem('px_theme')||'dark';}catch(e){}
@@ -17287,7 +17293,6 @@ function renderHome({ runtime }) {
     <aside class="b-sidebar" id="b-sidebar" aria-label="Vertical tabs" hidden></aside>
     <div class="browser-start" id="browser-start">
       <canvas class="c-stars" id="c-stars" aria-hidden="true"></canvas>
-      <button type="button" class="c-home-account" id="c-home-account" title="Sign in to Cynthia" aria-label="Sign in to your Cynthia account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><span id="c-home-account-label">Sign in</span></button>
       <div class="cosmic" id="cosmic">
         <header class="c-nav" aria-label="Cynthia navigation">
           <div class="c-nav-left">
@@ -17917,7 +17922,7 @@ function renderToolsPage({ runtime, origin, features }) {
   const extManifest = `{
   "manifest_version": 3,
   "name": "Cynthia Browser Companion",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "Open tabs through Cynthia Browser and keep your Google/YouTube sign-in synced inside Cynthia's proxy.",
   "action": { "default_title": "Open in Cynthia Browser" },
   "background": { "service_worker": "background.js" },
