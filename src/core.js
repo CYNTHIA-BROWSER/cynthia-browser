@@ -5863,7 +5863,6 @@ html[data-theme="light"] .btab-close:hover{background:rgba(15,23,42,.08)}
   .browser-start .hero{padding:42px 0 10px}
 }
 @media (max-width:620px){
-  .browser-actions .chrome-btn:not([data-quick-theme]){display:none}
   .tabstrip{padding:7px 7px 3px;gap:4px}
   .navbar{padding:3px 7px 7px;gap:5px}
   .btab{flex:0 0 152px;min-width:132px;max-width:182px;height:33px}
@@ -7458,7 +7457,6 @@ function openAppearance(){
     '<div class="modal-head"><div><div class="modal-eyebrow">Personalize</div><h2>Appearance</h2></div><button type="button" class="modal-close" aria-label="Close">✕</button></div>'+
     '<div class="modal-body">'+
     '<div class="appearance-preview" aria-hidden="true"><div class="ap-orb"></div><div class="ap-card"><div class="ap-row"><span class="ap-dot"></span><span class="ap-lines"><i></i><i></i></span></div><div class="ap-search"><span class="ap-ic">⌕</span><span class="ap-pill"></span><span class="ap-btn"></span></div><div class="ap-actions"><span class="ap-mini"></span><span class="ap-mini"></span><span class="ap-mini"></span></div></div><div class="ap-caption">Live preview · liquid glass</div></div>'+
-    '<div class="field-label">Theme</div><div class="seg glass-seg" id="px-theme-seg"><button type="button" data-theme-opt="dark" class="active">Dark</button></div>'+
     '<div class="field-label">Accent</div><div class="swatches" id="px-accent-seg"></div>'+
     '<div class="field-label">Accessibility</div><div class="a11y-rows">'+
       '<button type="button" class="a11y-row" data-a11y-opt="contrast"><span><strong>High contrast</strong><small>Stronger borders, text and focus rings</small></span><span class="switch" aria-hidden="true"></span></button>'+
@@ -7628,7 +7626,7 @@ document.addEventListener('keydown',function(e){
 });
 try{applyTheme();applyAccent();applyA11y();syncStars();}catch(e){}
 try{var _lpOn=false;try{_lpOn=JSON.parse(localStorage.getItem('px_low_power_v1')||'false')===true;}catch(e){}document.documentElement.classList.toggle('cyn-lowpower',_lpOn);}catch(e){}
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){try{if(window.caches&&caches.keys){caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='proxy-shell-v32'&&k!=='proxy-offline-v5'){caches.delete(k);}});}).catch(function(){});}}catch(e){}
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){try{if(window.caches&&caches.keys){caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='proxy-shell-v33'&&k!=='proxy-offline-v5'){caches.delete(k);}});}).catch(function(){});}}catch(e){}
 try{var _idlePause=function(){document.documentElement.classList.toggle('cyn-idle',document.hidden);};document.addEventListener('visibilitychange',_idlePause);_idlePause();}catch(e){}
 navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).then(function(reg){window.__cynthiaSW=reg;var announced=null;function skipWaiting(w){try{w.postMessage({type:'SKIP_WAITING'});}catch(e){}}function ready(w){if(!w||w===announced)return;announced=w;if(!window.PX||!PX.toast){skipWaiting(w);return;}PX.toast('Update ready — refresh to load the new Cynthia Browser',{duration:9000,undoLabel:'Refresh',undo:function(){skipWaiting(w);var done=false;var go=function(){if(done)return;done=true;location.reload();};try{navigator.serviceWorker.addEventListener('controllerchange',go,{once:true});}catch(e){}setTimeout(go,800);}});}if(reg.waiting&&navigator.serviceWorker.controller)skipWaiting(reg.waiting);reg.addEventListener('updatefound',function(){var nw=reg.installing;if(!nw)return;nw.addEventListener('statechange',function(){if(nw.state==='installed'&&navigator.serviceWorker.controller)ready(nw);});});}).catch(function(){});});}
 })();
@@ -9362,10 +9360,7 @@ function openThemeEditor(){
   var curA='';try{curA=localStorage.getItem('px_accent')||'rose';}catch(e){curA='rose';}
   var sched=getThemeSchedule();var bg=bGet('px_shell_bg_v1','aurora');
   var accents=[['rose','Rose','#ff4f9a','#8b5cf6'],['violet','Violet','#8b5cf6','#4f7cff'],['ocean','Ocean','#22b8ff','#3b6dff'],['emerald','Emerald','#22d3a6','#0ea5a5'],['amber','Amber','#ffb020','#ff7a3d'],['slate','Slate','#8b9bb4','#5b6b85']];
-  var html='<div class="b-m-section"><div class="b-m-title">Theme</div><div class="b-m-inline" id="b-theme-mode">';
-  [['dark','Dark']].forEach(function(x){html+='<button type="button" class="b-m-btn primary" data-tmode="dark">Dark</button>';});
-  html+='</div></div>';
-  html+='<div class="b-m-section"><div class="b-m-title">Accent color</div><div class="b-m-swatch-row" id="b-theme-acc">';
+  var html='<div class="b-m-section"><div class="b-m-title">Accent color</div><div class="b-m-swatch-row" id="b-theme-acc">';
   accents.forEach(function(a){html+='<button type="button" class="b-m-swatch'+(curA===a[0]?' on':'')+'" data-acc="'+a[0]+'" title="'+a[1]+'" style="background:linear-gradient(135deg,'+a[2]+','+a[3]+')"></button>';});
   html+='<input type="color" id="b-theme-custom" title="Custom accent" value="#8b5cf6" style="width:32px;height:32px;border:0;background:transparent;padding:0;cursor:pointer"></div></div>';
 
@@ -17309,7 +17304,7 @@ function renderTopbar({ runtime, active = '', center = '', compact = false }) {
     .map(([href, label, id]) => `<a class="navlink${id === active ? ' active' : ''}" href="${href}"${id === active ? ' aria-current="page"' : ''}>${label}</a>`)
     .join('')}</nav></div>
   ${center}
-  <div class="chips">${metaChips(runtime)}<button type="button" class="iconbtn" data-quick-theme title="Toggle light/dark theme" aria-label="Toggle light or dark theme">${uiIcon('moon')}</button><button type="button" class="iconbtn" data-open-appearance title="Appearance: theme &amp; accent" aria-label="Appearance settings">${uiIcon('palette')}</button><button type="button" class="iconbtn" data-open-palette title="Command palette (Ctrl/⌘ K)" aria-label="Open command palette">${uiIcon('command')}</button></div>
+  <div class="chips">${metaChips(runtime)}<button type="button" class="iconbtn" data-open-appearance title="Appearance: accent &amp; accessibility" aria-label="Appearance settings">${uiIcon('palette')}</button><button type="button" class="iconbtn" data-open-palette title="Command palette (Ctrl/⌘ K)" aria-label="Open command palette">${uiIcon('command')}</button></div>
 </header>`;
 }
 
@@ -17332,8 +17327,7 @@ function renderHome({ runtime }) {
       <div class="tabs" id="browser-tabs" role="tablist" aria-label="Browser tabs"></div>
       <button type="button" class="newtab-btn" id="b-newtab" title="New tab (Ctrl+T)" aria-label="New tab">+</button>
       <div class="browser-actions">
-        <button type="button" class="chrome-btn" data-quick-theme title="Toggle light/dark theme" aria-label="Toggle light or dark theme">${uiIcon('moon')}</button>
-        <button type="button" class="chrome-btn" data-open-appearance title="Appearance: theme &amp; accent" aria-label="Appearance settings">${uiIcon('palette')}</button>
+        <button type="button" class="chrome-btn" data-open-appearance title="Appearance: accent &amp; accessibility" aria-label="Appearance settings">${uiIcon('palette')}</button>
         <button type="button" class="chrome-btn" data-open-palette title="Command palette (Ctrl/⌘ K)" aria-label="Open command palette">${uiIcon('command')}</button>
         <button type="button" class="chrome-btn" id="b-sidebar-toggle" title="Toggle vertical tabs sidebar" aria-label="Toggle vertical tabs sidebar">${browserIcon('sidebar')}</button>
         <button type="button" class="chrome-btn b-notif-btn" id="b-notif" title="Notification center" aria-label="Notification center">${browserIcon('bell')}<span class="b-notif-dot" id="b-notif-dot" hidden></span></button>
@@ -17387,7 +17381,6 @@ function renderHome({ runtime }) {
             <button type="button" class="c-nav-pill" id="c-google-signin" title="Sign in with any Google account">Google</button>
             <button type="button" class="c-nav-pill c-signin" id="c-signin">Sign in</button>
             <div class="c-nav-icons">
-              <button type="button" class="c-icon-btn" id="c-theme" title="Toggle light / dark" aria-label="Toggle light or dark theme">${uiIcon('moon')}</button>
               <button type="button" class="c-icon-btn" id="c-shield" title="Privacy &amp; proxy" aria-label="Privacy and proxy">${uiIcon('shield')}</button>
               <button type="button" class="c-icon-btn" id="c-palette" title="Command palette" aria-label="Open command palette">${uiIcon('command')}</button>
               <button type="button" class="c-icon-btn" id="c-settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.54 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.54a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.1 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.46 9c.16.62.7 1.03 1.56 1.03H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15z"/></svg></button>
