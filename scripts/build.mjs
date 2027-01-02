@@ -52,6 +52,14 @@ async function main() {
   } catch {
     previous = {};
   }
+  let legacyAssets = [];
+  try {
+    const parsedLegacy = JSON.parse(await readFile(path.join(ASSET_DIR, 'legacy-assets.json'), 'utf8'));
+    if (Array.isArray(parsedLegacy)) legacyAssets = parsedLegacy;
+  } catch {
+    legacyAssets = [];
+  }
+  const legacyKeep = new Set(legacyAssets);
 
   // Import the source template constants once so the build has a single source
   // of truth for the shell CSS/JS, proxy runtime and toolbar assets.
@@ -182,7 +190,8 @@ async function main() {
     for (const name of await readdir(ASSET_DIR)) {
       if (
         /^cynthia-(?:v6|shell|browser|runtime|toolbar)\.[0-9a-f]{8,12}\.(?:css|js)(?:\.(?:br|gz))?$/.test(name) &&
-        !keep.has(name)
+        !keep.has(name) &&
+        !legacyKeep.has(name)
       ) {
         await unlink(path.join(ASSET_DIR, name));
       }
