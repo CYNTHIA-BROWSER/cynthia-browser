@@ -6,7 +6,7 @@
  *  - NEVER caches or intercepts proxied pages (/p/, /text/, /read/), APIs,
  *    downloads, screenshots, summaries or search responses.
  */
-const SHELL_CACHE = 'proxy-shell-v29';
+const SHELL_CACHE = 'proxy-shell-v30';
 const OFFLINE_CACHE = 'proxy-offline-v5';
 const SHELL_URLS = [
   '/',
@@ -37,12 +37,18 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(
-        keys
-          .filter((k) => k !== SHELL_CACHE && k !== OFFLINE_CACHE)
-          .map((k) => caches.delete(k))
-      );
+      const oldKeys = keys.filter((k) => k !== SHELL_CACHE && k !== OFFLINE_CACHE);
+      await Promise.all(oldKeys.map((k) => caches.delete(k)));
       await self.clients.claim();
+      // On an upgrade, force controlled pages onto the fresh build so no stale version survives.
+      if (oldKeys.length) {
+        const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of clients) {
+          try {
+            if (client.url && client.url.indexOf(self.location.origin) === 0) await client.navigate(client.url);
+          } catch (e) {}
+        }
+      }
     })()
   );
 });
