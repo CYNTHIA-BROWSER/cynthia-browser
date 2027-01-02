@@ -6455,8 +6455,7 @@ html.cyn-lowpower .browser-chrome,html.cyn-lowpower .b-modal-card,html.cyn-lowpo
 @keyframes cAuroraSway{0%{transform:translate3d(-1.4%,-.8%,0) scale(1.04)}100%{transform:translate3d(1.4%,.8%,0) scale(1.07)}}
 body.browser-body{
   background-color:#03050b;
-  background-image:radial-gradient(900px 620px at 14% 0%,rgba(86,72,170,.17),transparent 62%),radial-gradient(900px 620px at 86% 8%,rgba(38,96,150,.14),transparent 62%),radial-gradient(620px 380px at 50% 42%,rgba(123,112,255,.12),transparent 68%),radial-gradient(460px 320px at 18% 82%,rgba(56,132,190,.09),transparent 70%),linear-gradient(180deg,#05070f 0%,#03050b 58%,#04060c 100%);
-  background-size:100% 100%,100% 100%,100% 100%,100% 100%,100% 100%;
+  background-image:none;
 }
 /* One continuous backdrop behind the chrome and page: no overlay seam at the toolbar edge */
 .cosmic::before,.newtab-view::before,html.px-frame body::before{display:none!important}
@@ -6475,16 +6474,14 @@ html[data-resolved-theme="light"] body.browser-body{
   --g1:rgba(255,79,154,.2);--g2:rgba(139,92,246,.18);--g3:rgba(34,211,238,.1);
 }
 html[data-resolved-theme="light"] body.browser-body .brand-word strong{background-image:linear-gradient(108deg,#fff 0%,#dfe3ff 28%,#aeb7ff 48%,#fff 68%,#e9dcff 100%)}
-body.browser-body .bg-aurora{opacity:.22}
-body.browser-body .bg-aurora i,body.browser-body .bg-aurora::before,body.browser-body .bg-aurora::after{animation:none!important}
+body.browser-body .bg-aurora{display:none!important}
 /* Internal Cynthia pages framed inside the browser share the main cosmic backdrop. */
 html.px-frame{background:#03050b!important}
 html.px-frame body{
   position:relative;z-index:0;
   background-color:#03050b!important;
-  background-image:radial-gradient(900px 620px at 14% 0%,rgba(86,72,170,.17),transparent 62%),radial-gradient(900px 620px at 86% 8%,rgba(38,96,150,.14),transparent 62%),linear-gradient(180deg,#05070f 0%,#03050b 58%,#04060c 100%)!important;
+  background-image:none!important;
   background-attachment:fixed!important;
-  background-size:100% 100%,100% 100%,100% 100%!important;
 }
 .cosmic::before,.newtab-view::before,html.px-frame body::before{animation:none}
 @media (prefers-reduced-motion: reduce){body.browser-body,html.px-frame body,.cosmic::before,.newtab-view::before,html.px-frame body::before{animation:none!important}}
@@ -7640,7 +7637,7 @@ document.addEventListener('keydown',function(e){
 });
 try{applyTheme();applyAccent();applyA11y();syncStars();}catch(e){}
 try{var _lpOn=false;try{_lpOn=JSON.parse(localStorage.getItem('px_low_power_v1')||'false')===true;}catch(e){}document.documentElement.classList.toggle('cyn-lowpower',_lpOn);}catch(e){}
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){try{if(window.caches&&caches.keys){caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='proxy-shell-v30'&&k!=='proxy-offline-v5'){caches.delete(k);}});}).catch(function(){});}}catch(e){}
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){try{if(window.caches&&caches.keys){caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='proxy-shell-v31'&&k!=='proxy-offline-v5'){caches.delete(k);}});}).catch(function(){});}}catch(e){}
 try{var _idlePause=function(){document.documentElement.classList.toggle('cyn-idle',document.hidden);};document.addEventListener('visibilitychange',_idlePause);_idlePause();}catch(e){}
 navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).then(function(reg){window.__cynthiaSW=reg;var announced=null;function skipWaiting(w){try{w.postMessage({type:'SKIP_WAITING'});}catch(e){}}function ready(w){if(!w||w===announced)return;announced=w;if(!window.PX||!PX.toast){skipWaiting(w);return;}PX.toast('Update ready — refresh to load the new Cynthia Browser',{duration:9000,undoLabel:'Refresh',undo:function(){skipWaiting(w);var done=false;var go=function(){if(done)return;done=true;location.reload();};try{navigator.serviceWorker.addEventListener('controllerchange',go,{once:true});}catch(e){}setTimeout(go,800);}});}if(reg.waiting&&navigator.serviceWorker.controller)skipWaiting(reg.waiting);reg.addEventListener('updatefound',function(){var nw=reg.installing;if(!nw)return;nw.addEventListener('statechange',function(){if(nw.state==='installed'&&navigator.serviceWorker.controller)ready(nw);});});}).catch(function(){});});}
 })();
