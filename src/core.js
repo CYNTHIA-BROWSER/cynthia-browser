@@ -7184,10 +7184,8 @@ html[data-motion="reduce"] #pxm-scroll,html[data-perf="low"] #pxm-scroll{display
 const THEME_BOOT_JS = `(function(){try{
 var r=document.documentElement;
 var framed=window.self!==window.top;if(framed)r.classList.add('px-frame');
-var t=localStorage.getItem('px_theme')||'system';
-if(t==='light'||t==='dark')r.setAttribute('data-theme',t);
-var sl=false;try{sl=!!(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches);}catch(e){}
-r.setAttribute('data-resolved-theme',framed?'dark':(t==='light'?'light':(t==='dark'?'dark':(sl?'light':'dark'))));if(framed)r.setAttribute('data-theme','dark');
+r.setAttribute('data-theme','dark');
+r.setAttribute('data-resolved-theme','dark');
 var m={rose:['#ff4f9a','#8b5cf6','255,79,154','139,92,246'],violet:['#8b5cf6','#4f7cff','139,92,246','79,124,255'],ocean:['#22b8ff','#3b6dff','34,184,255','59,109,255'],emerald:['#22d3a6','#0ea5a5','34,211,166','14,165,165'],amber:['#ffb020','#ff7a3d','255,176,32','255,122,61'],slate:['#8b9bb4','#5b6b85','139,155,180','91,107,133']};
 var ak=localStorage.getItem('px_accent')||'rose';
 var a=m[ak]||m.rose;
@@ -7203,7 +7201,7 @@ var rw=localStorage.getItem('px_reader_width');if(rw==='narrow'||rw==='wide')r.s
 var rp=localStorage.getItem('px_reader_paper');if(rp==='sepia'||rp==='night'||rp==='auto')r.setAttribute('data-reader-paper',rp);
 var rs=parseFloat(localStorage.getItem('px_reader_scale'));if(isFinite(rs))r.style.setProperty('--reader-scale',String(Math.max(.85,Math.min(1.45,rs))));
 var mt=document.querySelector('meta[name=theme-color]');
-if(mt)mt.setAttribute('content',framed?'#06070c':((t==='light'||(t==='system'&&window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches))?'#eef1f8':'#06070c'));
+if(mt)mt.setAttribute('content','#06070c');
 try{if(sessionStorage.getItem('px_vt_nav')==='1'){r.classList.add('vt-nav');sessionStorage.removeItem('px_vt_nav');}}catch(e){}
 }catch(e){}})();`;
 
@@ -7224,14 +7222,10 @@ var ENGINES_CLIENT=${jsString(CLIENT_ENGINES)};
 function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function lsGet(k,d){try{var v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}}
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){return false;}}
-function getTheme(){try{return localStorage.getItem('px_theme')||'system';}catch(e){return 'system';}}
+function getTheme(){return 'dark';}
 function getAccent(){try{return localStorage.getItem('px_accent')||'rose';}catch(e){return 'rose';}}
-function themeColorFor(t){var c=t==='light'?'#f1f4fb':'#06070c';return c;}
-function resolvedTheme(t){
-  t=t||getTheme();
-  if(t==='light'||t==='dark')return t;
-  try{return window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}catch(e){return 'dark';}
-}
+function themeColorFor(t){return '#06070c';}
+function resolvedTheme(t){return 'dark';}
 function syncFrameTheme(){
   try{
     var res=resolvedTheme();var t=getTheme();
@@ -7243,9 +7237,7 @@ function syncFrameTheme(){
       try{
         var d=frs[i].contentDocument;if(!d||!d.documentElement)continue;
         var r=d.documentElement;
-        if(r.classList.contains('px-frame')){r.setAttribute('data-theme','dark');r.setAttribute('data-resolved-theme','dark');}
-        else{if(t==='system')r.removeAttribute('data-theme');else r.setAttribute('data-theme',t);
-        r.setAttribute('data-resolved-theme',res);}
+        r.setAttribute('data-theme','dark');r.setAttribute('data-resolved-theme','dark');
         for(var a=0;a<attrs.length;a++){var av=attrs[a];var val=root.getAttribute(av);if(val==null)r.removeAttribute(av);else r.setAttribute(av,val);}
         for(var v=0;v<vars.length;v++){var name=vars[v];var pv=cs.getPropertyValue(name);if(pv&&pv.trim())r.style.setProperty(name,pv.trim());}
         var rs=root.style.getPropertyValue('--reader-scale');if(rs)r.style.setProperty('--reader-scale',rs);
@@ -7255,11 +7247,10 @@ function syncFrameTheme(){
   }catch(e){}
 }
 function applyTheme(t){
-  t=t||getTheme();
-  if(t==='system')root.removeAttribute('data-theme');else root.setAttribute('data-theme',t);
-  root.setAttribute('data-resolved-theme',resolvedTheme(t));
+  root.setAttribute('data-theme','dark');
+  root.setAttribute('data-resolved-theme','dark');
   var m=document.querySelector('meta[name=theme-color]');
-  if(m)m.setAttribute('content',themeColorFor(resolvedTheme(t)));
+  if(m)m.setAttribute('content','#06070c');
   syncFrameTheme();
 }
 function applyAccent(key){
@@ -7274,8 +7265,8 @@ function applyAccent(key){
   syncFrameTheme();
 }
 try{var mqLight=matchMedia('(prefers-color-scheme: light)');if(mqLight&&mqLight.addEventListener)mqLight.addEventListener('change',function(){applyTheme(getTheme());});}catch(e){}
-function currentTheme(){var t=getTheme();if(t!=='system')return t;try{return matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}catch(e){return 'dark';}}
-function setTheme(t){try{localStorage.setItem('px_theme',t);}catch(e){}applyTheme(t);}
+function currentTheme(){return 'dark';}
+function setTheme(t){try{localStorage.setItem('px_theme','dark');}catch(e){}applyTheme('dark');}
 function setAccent(k){try{localStorage.setItem('px_accent',k);}catch(e){}applyAccent(k);}
 function a11yState(){
   var s={contrast:'default',motion:'auto',taps:'normal'};
@@ -7467,7 +7458,7 @@ function openAppearance(){
     '<div class="modal-head"><div><div class="modal-eyebrow">Personalize</div><h2>Appearance</h2></div><button type="button" class="modal-close" aria-label="Close">✕</button></div>'+
     '<div class="modal-body">'+
     '<div class="appearance-preview" aria-hidden="true"><div class="ap-orb"></div><div class="ap-card"><div class="ap-row"><span class="ap-dot"></span><span class="ap-lines"><i></i><i></i></span></div><div class="ap-search"><span class="ap-ic">⌕</span><span class="ap-pill"></span><span class="ap-btn"></span></div><div class="ap-actions"><span class="ap-mini"></span><span class="ap-mini"></span><span class="ap-mini"></span></div></div><div class="ap-caption">Live preview · liquid glass</div></div>'+
-    '<div class="field-label">Theme</div><div class="seg glass-seg" id="px-theme-seg"><button type="button" data-theme-opt="system">System</button><button type="button" data-theme-opt="light">Light</button><button type="button" data-theme-opt="dark">Dark</button></div>'+
+    '<div class="field-label">Theme</div><div class="seg glass-seg" id="px-theme-seg"><button type="button" data-theme-opt="dark" class="active">Dark</button></div>'+
     '<div class="field-label">Accent</div><div class="swatches" id="px-accent-seg"></div>'+
     '<div class="field-label">Accessibility</div><div class="a11y-rows">'+
       '<button type="button" class="a11y-row" data-a11y-opt="contrast"><span><strong>High contrast</strong><small>Stronger borders, text and focus rings</small></span><span class="switch" aria-hidden="true"></span></button>'+
@@ -7530,7 +7521,7 @@ function paletteCommands(q){
   all.push(makeNav('Tools & APIs','bookmarklet, QR, PDF, screenshots, docs','⚙','/tools','Navigate'));
   all.push(makeNav('What sites see','your IP vs the proxy’s IP','◉','/whoami','Navigate'));
   all.push({label:'Appearance',hint:'theme, accent & accessibility',icon:'🎨',group:'Appearance',run:function(){closePalette();openAppearance();}});
-  all.push({label:currentTheme()==='light'?'Switch to dark theme':'Switch to light theme',hint:'quick toggle',icon:'◐',group:'Appearance',run:function(){setTheme(currentTheme()==='light'?'dark':'light');closePalette();}});
+
   var incog=false;try{incog=localStorage.getItem('px_incognito')==='1';}catch(e){}
   all.push({label:incog?'Turn wipe-on-exit off':'Turn wipe-on-exit on',hint:'incognito mode',icon:'◑',group:'Privacy',run:function(){try{localStorage.setItem('px_incognito',incog?'0':'1');}catch(e){}closePalette();toast('Wipe on exit '+(incog?'disabled':'enabled'));}});
   all.push({label:'Clear proxied cookies',hint:'all __p_ cookies this browser holds',icon:'⌫',group:'Privacy',run:function(){
@@ -7637,7 +7628,7 @@ document.addEventListener('keydown',function(e){
 });
 try{applyTheme();applyAccent();applyA11y();syncStars();}catch(e){}
 try{var _lpOn=false;try{_lpOn=JSON.parse(localStorage.getItem('px_low_power_v1')||'false')===true;}catch(e){}document.documentElement.classList.toggle('cyn-lowpower',_lpOn);}catch(e){}
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){try{if(window.caches&&caches.keys){caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='proxy-shell-v31'&&k!=='proxy-offline-v5'){caches.delete(k);}});}).catch(function(){});}}catch(e){}
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){try{if(window.caches&&caches.keys){caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='proxy-shell-v32'&&k!=='proxy-offline-v5'){caches.delete(k);}});}).catch(function(){});}}catch(e){}
 try{var _idlePause=function(){document.documentElement.classList.toggle('cyn-idle',document.hidden);};document.addEventListener('visibilitychange',_idlePause);_idlePause();}catch(e){}
 navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).then(function(reg){window.__cynthiaSW=reg;var announced=null;function skipWaiting(w){try{w.postMessage({type:'SKIP_WAITING'});}catch(e){}}function ready(w){if(!w||w===announced)return;announced=w;if(!window.PX||!PX.toast){skipWaiting(w);return;}PX.toast('Update ready — refresh to load the new Cynthia Browser',{duration:9000,undoLabel:'Refresh',undo:function(){skipWaiting(w);var done=false;var go=function(){if(done)return;done=true;location.reload();};try{navigator.serviceWorker.addEventListener('controllerchange',go,{once:true});}catch(e){}setTimeout(go,800);}});}if(reg.waiting&&navigator.serviceWorker.controller)skipWaiting(reg.waiting);reg.addEventListener('updatefound',function(){var nw=reg.installing;if(!nw)return;nw.addEventListener('statechange',function(){if(nw.state==='installed'&&navigator.serviceWorker.controller)ready(nw);});});}).catch(function(){});});}
 })();
@@ -9372,13 +9363,12 @@ function openThemeEditor(){
   var sched=getThemeSchedule();var bg=bGet('px_shell_bg_v1','aurora');
   var accents=[['rose','Rose','#ff4f9a','#8b5cf6'],['violet','Violet','#8b5cf6','#4f7cff'],['ocean','Ocean','#22b8ff','#3b6dff'],['emerald','Emerald','#22d3a6','#0ea5a5'],['amber','Amber','#ffb020','#ff7a3d'],['slate','Slate','#8b9bb4','#5b6b85']];
   var html='<div class="b-m-section"><div class="b-m-title">Theme</div><div class="b-m-inline" id="b-theme-mode">';
-  [['system','System'],['light','Light'],['dark','Dark']].forEach(function(x){html+='<button type="button" class="b-m-btn'+(curT===x[0]?' primary':'')+'" data-tmode="'+x[0]+'">'+x[1]+'</button>';});
+  [['dark','Dark']].forEach(function(x){html+='<button type="button" class="b-m-btn primary" data-tmode="dark">Dark</button>';});
   html+='</div></div>';
   html+='<div class="b-m-section"><div class="b-m-title">Accent color</div><div class="b-m-swatch-row" id="b-theme-acc">';
   accents.forEach(function(a){html+='<button type="button" class="b-m-swatch'+(curA===a[0]?' on':'')+'" data-acc="'+a[0]+'" title="'+a[1]+'" style="background:linear-gradient(135deg,'+a[2]+','+a[3]+')"></button>';});
   html+='<input type="color" id="b-theme-custom" title="Custom accent" value="#8b5cf6" style="width:32px;height:32px;border:0;background:transparent;padding:0;cursor:pointer"></div></div>';
-  html+='<div class="b-m-section"><div class="b-m-title">Auto schedule</div><div class="b-m-row"><div class="b-m-row-tx"><strong>Switch theme automatically</strong><small>Dark at '+esc(sched.dark)+' · Light at '+esc(sched.light)+'</small></div><button type="button" class="b-m-toggle'+(sched.auto?' on':'')+'" id="b-theme-auto"></button></div>'+
-    '<div class="b-m-inline"><label class="b-m-note">Dark at <input type="time" class="b-m-input" id="b-theme-dark" value="'+esc(sched.dark)+'" style="width:118px"></label><label class="b-m-note">Light at <input type="time" class="b-m-input" id="b-theme-light" value="'+esc(sched.light)+'" style="width:118px"></label></div></div>';
+
   html+='<div class="b-m-section"><div class="b-m-title">Shell background</div><div class="b-m-swatch-row" id="b-theme-bg">';
   THEME_BGS.forEach(function(x){var grad=themeBgGradient(x[0]);html+='<button type="button" class="b-m-swatch'+(bg===x[0]?' on':'')+'" data-bgopt="'+x[0]+'" title="'+x[1]+'" style="background:'+grad+'"></button>';});
   html+='</div></div>';
