@@ -6,7 +6,7 @@
  *  - NEVER caches or intercepts proxied pages (/p/, /text/, /read/), APIs,
  *    downloads, screenshots, summaries or search responses.
  */
-const SHELL_CACHE = 'proxy-shell-v28';
+const SHELL_CACHE = 'proxy-shell-v29';
 const OFFLINE_CACHE = 'proxy-offline-v5';
 const SHELL_URLS = [
   '/',
@@ -95,32 +95,33 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell pages: cache-first for instant opens on Chromebooks, revalidated in background.
+  // App shell pages: network-first so a new deploy never pairs an old cached
+  // HTML shell with deleted hashed assets; fall back to cache when offline.
   if (p === '/' || p === '/index.html' || p === '/library' || p === '/tools') {
     const key = p === '/index.html' ? '/' : p;
-    const revalidate = caches.open(SHELL_CACHE).then(async (cache) => {
-      try {
-        const fresh = await fetch(req, { cache: 'no-store' });
-        if (fresh && fresh.ok) {
-          try { await cache.put(new Request(key), fresh.clone()); } catch (e) {}
-        }
-      } catch (e) {}
-    });
     event.respondWith(
       (async () => {
         const cache = await caches.open(SHELL_CACHE);
-        const hit = (await cache.match(new Request(key))) || (await cache.match(req, { ignoreSearch: true }));
-        if (hit) {
-          event.waitUntil(revalidate);
-          return hit;
+        const fallback = async () =>
+          (await cache.match(new Request(key))) || (await cache.match(req, { ignoreSearch: true }));
+        try {
+          const fresh = await fetch(req, { cache: 'no-store' });
+          if (fresh && fresh.ok) {
+            event.waitUntil(
+              cache.put(new Request(key), fresh.clone()).catch(() => {})
+            );
+            return fresh;
+          }
+          const hit = await fallback();
+          return hit || fresh;
+        } catch (e) {
+          const hit = await fallback();
+          if (hit) return hit;
+          return new Response('Offline and not cached yet.', {
+            status: 503,
+            headers: { 'content-type': 'text/plain; charset=utf-8' },
+          });
         }
-        await revalidate;
-        const fresh = await cache.match(new Request(key));
-        if (fresh) return fresh;
-        return new Response('Offline and not cached yet.', {
-          status: 503,
-          headers: { 'content-type': 'text/plain; charset=utf-8' },
-        });
       })()
     );
     return;
