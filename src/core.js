@@ -6448,6 +6448,9 @@ html[data-resolved-theme="light"] .b-link-preview,html[data-resolved-theme="ligh
 .browser.home-view .browser-panes{display:none!important}
 .c-nav,.c-banner{display:none!important}
 html.cyn-idle *{animation-play-state:paused!important}
+html.cyn-lowpower .b-shell-stars,html.cyn-lowpower #c-stars,html.cyn-lowpower .c-meteor-layer,html.cyn-lowpower .b-meteor-layer{display:none!important}
+html.cyn-lowpower *,html.cyn-lowpower *::before,html.cyn-lowpower *::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.05s!important}
+html.cyn-lowpower .browser-chrome,html.cyn-lowpower .b-modal-card,html.cyn-lowpower .cmdk,html.cyn-lowpower .b-drawer,html.cyn-lowpower .b-menu-pop,html.cyn-lowpower .b-ctx{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .browser.home-view .c-main{padding-top:clamp(10px,3vh,32px)}
 .browser.home-view #b-home{background:var(--glass-2);color:var(--text)}
 @keyframes cBgPan{0%{background-position:0% 0%,100% 0%,50% 50%}100%{background-position:100% 100%,0% 100%,50% 50%}}
@@ -7635,7 +7638,8 @@ function paletteCommands(q){
   if(lower){
     var terms=lower.split(/\\s+/).filter(Boolean);
     items=all.filter(function(it){var hay=(it.label+' '+it.hint).toLowerCase();return terms.every(function(t){return hay.indexOf(t)>=0;});});
-    return items.slice(0,16);
+    items.sort(function(a,b){var al=String(a.label||'').toLowerCase(),bl=String(b.label||'').toLowerCase();var as=al.indexOf(lower)===0?0:1,bs=bl.indexOf(lower)===0?0:1;return as-bs;});
+    return items.slice(0,24);
   }
   var recent=recentLabels(),used={};
   recent.forEach(function(label){
@@ -7724,6 +7728,7 @@ document.addEventListener('keydown',function(e){
   if(e.key==='/'&&!/^(input|textarea|select)$/.test(tag)&&!(ae&&ae.isContentEditable)&&!(e.ctrlKey||e.metaKey||e.altKey)){var q=document.querySelector('input[name=q]');if(q){e.preventDefault();q.focus();if(q.select)q.select();}}
 });
 try{applyTheme();applyAccent();applyA11y();syncStars();}catch(e){}
+try{var _lpOn=false;try{_lpOn=JSON.parse(localStorage.getItem('px_low_power_v1')||'false')===true;}catch(e){}document.documentElement.classList.toggle('cyn-lowpower',_lpOn);}catch(e){}
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){window.addEventListener('load',function(){try{if(window.caches&&caches.keys){caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='proxy-shell-v28'&&k!=='proxy-offline-v5'){caches.delete(k);}});}).catch(function(){});}}catch(e){}
 try{var _idlePause=function(){document.documentElement.classList.toggle('cyn-idle',document.hidden);};document.addEventListener('visibilitychange',_idlePause);_idlePause();}catch(e){}
 navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).then(function(reg){window.__cynthiaSW=reg;var announced=null;function skipWaiting(w){try{w.postMessage({type:'SKIP_WAITING'});}catch(e){}}function ready(w){if(!w||w===announced)return;announced=w;if(!window.PX||!PX.toast){skipWaiting(w);return;}PX.toast('Update ready — refresh to load the new Cynthia Browser',{duration:9000,undoLabel:'Refresh',undo:function(){skipWaiting(w);var done=false;var go=function(){if(done)return;done=true;location.reload();};try{navigator.serviceWorker.addEventListener('controllerchange',go,{once:true});}catch(e){}setTimeout(go,800);}});}if(reg.waiting&&navigator.serviceWorker.controller)skipWaiting(reg.waiting);reg.addEventListener('updatefound',function(){var nw=reg.installing;if(!nw)return;nw.addEventListener('statechange',function(){if(nw.state==='installed'&&navigator.serviceWorker.controller)ready(nw);});});}).catch(function(){});});}
@@ -8721,6 +8726,7 @@ function openMenu(){
   html+='<div class="bmenu-section">';
   html+=menuRow('account','◉',cCurrentAccount()?('@'+(cCurrentAccount().handle||cCurrentAccount().username)):'Sign in',{sub:cCurrentAccount()?'Cynthia account · synced across devices':'Log in inside Cynthia'});
   html+=menuRow('google','G','YouTube',{sub:'Opens YouTube inside Cynthia'});
+  html+=menuRow('lowpower','⚡','Low power mode',{sub:lowPowerEnabled()?'On — reduced effects, faster tab sleep':'Off — full effects'});
   html+=menuRow('new-private','◐','New private tab',{kbd:'Ctrl ⇧ N'});
   html+=menuRow('history','◷','History',{kbd:'Ctrl H'});
   html+=menuRow('theme','⚙','Settings');
@@ -8825,6 +8831,7 @@ function menuAction(act,idx,btn){
   if(act==='find')openFind();
   else if(act==='account'){if(cCurrentAccount())openProfileModal();else openAccountModal('signin');}
   else if(act==='google')openGoogleSignIn();
+else if(act==='lowpower'){setLowPower(!lowPowerEnabled());closeMenu();}
   else if(act==='focus')toggleFocus();
   else if(act==='duplicate')duplicateTab(tab);
   else if(act==='pin')togglePin(tab);
@@ -9002,7 +9009,7 @@ function syncActiveUrl(){
 }
 function hibernateStaleTabs(){
   if(document.hidden)return;
-  var mins=hibernateMinutes();if(!mins)return;
+  var mins=hibernateMinutes();if(lowPowerEnabled())mins=mins?Math.min(mins,1):1;if(!mins)return;
   var now=Date.now();var changed=false;
   state.tabs.forEach(function(t){
     if(t.id===state.active||t.lazy||!t.url||t.pinned||t.incognito||t.id===splitId)return;
@@ -10611,18 +10618,58 @@ function openInspectPanel(){
   }});
 }
 
-/* ---------- tab hibernation settings ---------- */
+/* ---------- tab hibernation settings & low power ---------- */
+var lowPowerAutoApplied=false;
+function lowPowerEnabled(){return bGet('px_low_power_v1',false)===true;}
+function applyLowPower(){
+  var on=lowPowerEnabled();
+  try{document.documentElement.classList.toggle('cyn-lowpower',on);}catch(e){}
+  try{root.classList.toggle('cyn-lowpower',on);}catch(e){}
+  return on;
+}
+function setLowPower(on,opts){
+  opts=opts||{};
+  if(!opts.auto)lowPowerAutoApplied=false;
+  bSet('px_low_power_v1',!!on);
+  applyLowPower();
+  if(on)hibernateStaleTabs();
+  if(!opts.silent&&PX.toast)PX.toast(on?'Low power mode on — effects reduced, inactive tabs sleep faster':'Low power mode off — full effects restored');
+}
+function setupBatteryAuto(){
+  try{
+    if(!navigator.getBattery)return;
+    navigator.getBattery().then(function(bat){
+      function update(){
+        if(!bGet('px_low_power_auto_v1',true))return;
+        var low=bat.level<=0.2&&!bat.charging;
+        if(low&&!lowPowerEnabled()){lowPowerAutoApplied=true;setLowPower(true,{auto:true});}
+        else if(!low&&lowPowerAutoApplied&&lowPowerEnabled()){lowPowerAutoApplied=false;setLowPower(false,{auto:true});}
+      }
+      try{bat.addEventListener('levelchange',update);bat.addEventListener('chargingchange',update);}catch(e){}
+      update();
+    }).catch(function(){});
+  }catch(e){}
+}
+function sleepInactiveTabsNow(){
+  var n=0;
+  state.tabs.forEach(function(t){if(t.id===state.active||t.lazy||!t.url||t.pinned||t.incognito||t.id===splitId)return;if(pipState&&pipState.tabId===t.id)return;t.lazy=true;t.loading=false;try{t.iframe.src='about:blank';}catch(e){}n++;});
+  if(n){renderTabs();paintChrome(true);saveSoon();}
+  return n;
+}
 function hibernateMinutes(){var v=bGet('px_hibernate_min_v1',5);v=Number(v);if(!isFinite(v)||v<0)v=5;return v;}
 function openPerformancePanel(){
-  var m=hibernateMinutes();
-  var html='<div class="b-m-section"><div class="b-m-title">Tab hibernation</div><div class="b-m-row"><div class="b-m-row-tx"><strong>Sleep inactive tabs after</strong><small>Inactive tabs are unloaded to save memory and reload when clicked.</small></div><select class="b-m-select" id="b-perf-min" style="width:130px"><option value="0"'+(m===0?' selected':'')+'>Off</option><option value="1"'+(m===1?' selected':'')+'>1 minute</option><option value="5"'+(m===5?' selected':'')+'>5 minutes</option><option value="15"'+(m===15?' selected':'')+'>15 minutes</option><option value="30"'+(m===30?' selected':'')+'>30 minutes</option><option value="60"'+(m===60?' selected':'')+'>1 hour</option></select></div>'+
+  var m=hibernateMinutes();var lp=lowPowerEnabled();var la=bGet('px_low_power_auto_v1',true);
+  var html='<div class="b-m-section"><div class="b-m-title">Low power mode</div>'+
+    '<div class="b-m-row"><div class="b-m-row-tx"><strong>Low power mode</strong><small>Stops background stars and meteors, drops heavy blur and animations, and sleeps inactive tabs after 1 minute.</small></div><button type="button" class="b-m-btn'+(lp?' primary':'')+'" id="b-perf-low">'+(lp?'On':'Off')+'</button></div>'+
+    '<div class="b-m-row"><div class="b-m-row-tx"><strong>Auto-enable below 20% battery</strong><small>Automatically turns low power mode on when your device is low on battery and not charging.</small></div><button type="button" class="b-m-btn'+(la?' primary':'')+'" id="b-perf-auto">'+(la?'On':'Off')+'</button></div></div>'+
+    '<div class="b-m-section"><div class="b-m-title">Tab hibernation</div><div class="b-m-row"><div class="b-m-row-tx"><strong>Sleep inactive tabs after</strong><small>Inactive tabs are unloaded to save memory and reload when clicked.</small></div><select class="b-m-select" id="b-perf-min" style="width:130px"><option value="0"'+(m===0?' selected':'')+'>Off</option><option value="1"'+(m===1?' selected':'')+'>1 minute</option><option value="5"'+(m===5?' selected':'')+'>5 minutes</option><option value="15"'+(m===15?' selected':'')+'>15 minutes</option><option value="30"'+(m===30?' selected':'')+'>30 minutes</option><option value="60"'+(m===60?' selected':'')+'>1 hour</option></select></div>'+
     '<div class="b-m-inline"><button type="button" class="b-m-btn primary" id="b-perf-sleep">Sleep inactive tabs now</button></div><p class="b-m-note">Pinned tabs, private tabs, the active tab, split-view tabs and the tab playing in the floating player are never put to sleep.</p></div>';
-  openShellModal({eyebrow:'Performance',title:'Performance & tab hibernation',sub:'Keep the browser light with sleeping tabs.',body:html,onMount:function(body){
+  openShellModal({eyebrow:'Performance',title:'Performance, low power & tab hibernation',sub:'Keep the browser light and save battery with sleeping tabs.',body:html,onMount:function(body){
+    var lowBtn=body.querySelector('#b-perf-low');if(lowBtn)lowBtn.addEventListener('click',function(){setLowPower(!lowPowerEnabled());lowBtn.textContent=lowPowerEnabled()?'On':'Off';lowBtn.classList.toggle('primary',lowPowerEnabled());});
+    var autoBtn=body.querySelector('#b-perf-auto');if(autoBtn)autoBtn.addEventListener('click',function(){var v=!bGet('px_low_power_auto_v1',true);bSet('px_low_power_auto_v1',v);autoBtn.textContent=v?'On':'Off';autoBtn.classList.toggle('primary',v);});
     var sel=body.querySelector('#b-perf-min');if(sel)sel.addEventListener('change',function(){bSet('px_hibernate_min_v1',Number(sel.value)||0);});
     var sl=body.querySelector('#b-perf-sleep');if(sl)sl.addEventListener('click',function(){
-      var n=0;var now=Date.now();
-      state.tabs.forEach(function(t){if(t.id===state.active||t.lazy||!t.url||t.pinned||t.incognito||t.id===splitId)return;if(pipState&&pipState.tabId===t.id)return;t.lazy=true;t.loading=false;try{t.iframe.src='about:blank';}catch(e){}n++;});
-      renderTabs();paintChrome(true);saveSoon();closeShellModal();if(PX.toast)PX.toast(n?'Slept '+n+' inactive tab'+(n===1?'':'s'):'No tabs to sleep');
+      var n=sleepInactiveTabsNow();closeShellModal();if(PX.toast)PX.toast(n?'Slept '+n+' inactive tab'+(n===1?'':'s'):'No tabs to sleep');
     });
   }});
 }
@@ -11472,6 +11519,36 @@ if(window.PX){
     function add(label,hint,icon,group,run){all.push({label:label,hint:hint,icon:icon,group:group||'Browser',run:function(){closePaletteIfOpen();run();}});}
     function closePaletteIfOpen(){try{if(window.PX&&PX.closePalette)PX.closePalette();}catch(e){}}
     state.tabs.slice(0,30).forEach(function(t){var title=tabTitle(t);add('Switch to tab: '+title,displayUrl(t.url)||'New tab','▭','Open tabs',function(){setActive(t.id);});});
+    if(q){
+      try{
+        var pi=(typeof pageIndex==='function'?pageIndex():[])||[];var hn=0;
+        pi.forEach(function(p){
+          if(hn>=8)return;
+          var hay=(String(p.title||'')+' '+String(p.url||'')+' '+String(p.text||'')).toLowerCase();
+          if(hay.indexOf(q)<0)return;hn++;
+          var target=p.path||('/p/'+p.url);
+          add('History: '+(p.title||p.url),p.url,'◷','History',function(){navigateActive(target);});
+        });
+      }catch(e){}
+      try{
+        var bm=(window.PX&&PX.bookmarks)?PX.bookmarks():[];var bn=0;
+        bm.forEach(function(b){
+          if(bn>=8)return;
+          var hay=(String(b.title||'')+' '+String(b.url||'')).toLowerCase();
+          if(hay.indexOf(q)<0)return;bn++;
+          add('Bookmark: '+(b.title||b.url),b.url,'★','Bookmarks',function(){navigateActive('/p/'+normalizeUrl(b.url));});
+        });
+      }catch(e){}
+      try{
+        var hl=(window.PX&&PX.historyList)?PX.historyList():[];var sn=0;
+        hl.forEach(function(h){
+          if(sn>=6)return;
+          if(String(h.q||'').toLowerCase().indexOf(q)<0)return;sn++;
+          var kind=h.kind||'search';var query=h.q;
+          add((kind==='url'?'Recent page: ':'Recent search: ')+query,query,'◷','Recent',function(){if(looksUrl(query))navigateActive('/p/'+normalizeUrl(query));else location.href='/search?q='+encodeURIComponent(query);});
+        });
+      }catch(e){}
+    }
     add('Power tools hub','all browser tools','⚙','Browser',openToolsHub);
     add('New tab','open a fresh start page','＋','Tabs',makeTab);
     add('Tab overview','see every open tab','▦','Tabs',openOverview);
@@ -11498,6 +11575,8 @@ if(window.PX){
     add('Game mode','fullscreen, touch controls, gamepad','🎮','Gaming',openGameModePanel);
     add('Float video (PiP)','floating player across tabs','▣','Media',openPip);
     add('Tab hibernation','sleep inactive tabs','⚡','Performance',openPerformancePanel);
+    add('Toggle low power mode',lowPowerEnabled()?'currently on':'currently off','🔋','Performance',function(){setLowPower(!lowPowerEnabled());});
+    add('Sleep inactive tabs now','free memory immediately','☾','Performance',function(){var n=sleepInactiveTabsNow();if(PX.toast)PX.toast(n?'Slept '+n+' inactive tab'+(n===1?'':'s'):'No tabs to sleep');});
     add('Theme editor','accent, schedule, background','🎨','Appearance',openThemeEditor);
     add('Customize dashboard','widgets, background, shortcuts','⊞','Appearance',openDashboardCustomize);
     add('Shortcut editor','remap keyboard shortcuts','⌨','Settings',openKeys);
@@ -12748,7 +12827,7 @@ function cMountStars(cv,doc,win,standalone){
     }
   }
   function draw(t){
-    raf=0;if(!cv.isConnected)return;if(doc.hidden)return;if(!cv.getClientRects().length)return;
+    raf=0;if(!cv.isConnected)return;if(doc.hidden)return;if(!cv.getClientRects().length)return;if(doc.documentElement&&doc.documentElement.classList.contains('cyn-lowpower'))return;
     ctx.clearRect(0,0,W,H);
     var now=t||0;
     var dt=0;
@@ -12992,7 +13071,7 @@ function cMountMeteorLayer(){
   var reduce=false;try{reduce=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch(e){}
   var W=0,H=0,DPR=1,lastW=0,lastH=0,lastDPR=0,lastT=0,nextMeteor=0,meteor=null,raf=0;
   function active(){
-    if(state.home||reduce)return false;
+    if(state.home||reduce||document.documentElement.classList.contains('cyn-lowpower'))return false;
     var at=activeTab();if(!at||!at.url)return false;
     // Large background meteors only render behind internal cosmic pages.
     // Never paint them over proxied websites.
@@ -16619,6 +16698,8 @@ try{
   }
 }catch(e){}
 try{if(typeof v7ApplyThemeShareFromUrl==='function')v7ApplyThemeShareFromUrl();}catch(e){}
+try{applyLowPower();}catch(e){}
+try{setupBatteryAuto();}catch(e){}
 try{applyShellBg();}catch(e){}
 try{applyThemeSchedule();}catch(e){}
 try{syncEngineSelects();}catch(e){}
