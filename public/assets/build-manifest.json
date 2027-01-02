@@ -1,5 +1,5 @@
 {
-  "builtAt": "2026-12-31T02:20:38.459Z",
+  "builtAt": "2027-01-02T00:27:23.679Z",
   "assets": {
     "css": {
       "source": "cynthia-v6.css",
@@ -30,15 +30,15 @@
     "shellCss": {
       "source": "src/core.js#BASE_CSS+PREMIUM_CSS",
       "minified": "cynthia-shell.min.css",
-      "hashed": "cynthia-shell.bdc1e708af.css",
-      "sha256": "cbcd04b88c6e9303762980eab63fe32f14f71d620d0252c69da0c3ae4e5fb9c6",
-      "minifiedSha256": "bdc1e708af59475389be91a3c9e918276bb0ea2b4bc04247abb8ae647cb0d3b3",
-      "bytes": 263450,
-      "brBytes": 37376,
-      "gzipBytes": 46177,
+      "hashed": "cynthia-shell.9fc16002a9.css",
+      "sha256": "3328944f09e89780ff262f662c98dc096b5a0e368180a5a2893bc07de85a872f",
+      "minifiedSha256": "9fc16002a90b795416689e3e9d7c6e88382573dcd0170d12789020c5e4ab672e",
+      "bytes": 264651,
+      "brBytes": 37500,
+      "gzipBytes": 46389,
       "budget": 296960,
       "withinBudget": true,
-      "cspHash": "'sha256-vcHnCK9ZR1OJvpGjyekYJ2uw6itLwEJHq7iuZHyw07M='"
+      "cspHash": "'sha256-n8FgAqkLeVQWaJ4+nXxuiDglc9zQFw0SeJAgxeSrZy4='"
     },
     "shellJs": {
       "source": "src/core.js#APP_JS+IP_CHIP_JS+PREMIUM_JS",
@@ -56,15 +56,15 @@
     "shellBrowserJs": {
       "source": "src/core.js#HOME_JS+BROWSER_JS",
       "minified": "cynthia-browser.min.js",
-      "hashed": "cynthia-browser.be818fe021.js",
-      "sha256": "b658870f8280e3eac7cd05e33b83aa1d562746db4004805c8b87fa48e31ab7d9",
-      "minifiedSha256": "be818fe021adf0f71309fccfdd79cde7431c90c36dbe6fb677c0a8365b92a7e2",
-      "bytes": 508645,
-      "brBytes": 122170,
-      "gzipBytes": 154079,
+      "hashed": "cynthia-browser.ef7647b8be.js",
+      "sha256": "35037feb121ac5749af9541d29a5b63772dc5a613e5ec1acf7e9595263d964ba",
+      "minifiedSha256": "ef7647b8bed436e08b87a741404f5bfc67a3a6b79e41e35b123d9e835faa4651",
+      "bytes": 512283,
+      "brBytes": 123020,
+      "gzipBytes": 155170,
       "budget": 573440,
       "withinBudget": true,
-      "cspHash": "'sha256-voGP4CGt8PcTCfzP3XnN50MckMNtvm+2d8CoNluSp+I='"
+      "cspHash": "'sha256-73ZHuL7UNuCLh6dBQE9b/GejpreeQeNbEj2eg1+qRlE='"
     },
     "runtimeJs": {
       "source": "src/core.js#RUNTIME_JS",
@@ -103,5 +103,5 @@
     "toolbarJs": true
   },
   "version": "6.0.0",
-  "revision": "aef1052f"
+  "revision": "73a16136"
 }
