@@ -1,5 +1,5 @@
 {
-  "builtAt": "2027-01-02T02:19:20.352Z",
+  "builtAt": "2027-01-02T02:25:13.799Z",
   "assets": {
     "css": {
       "source": "cynthia-v6.css",
@@ -30,15 +30,15 @@
     "shellCss": {
       "source": "src/core.js#BASE_CSS+PREMIUM_CSS",
       "minified": "cynthia-shell.min.css",
-      "hashed": "cynthia-shell.889006ecd4.css",
-      "sha256": "9b26a117cdfec94c9834167999d83224796774e7116912256b0c60359aaa6477",
-      "minifiedSha256": "889006ecd4b5453d4852b271d6916299d183ff3f1199ec97142390b15253d1cb",
-      "bytes": 255111,
-      "brBytes": 36486,
-      "gzipBytes": 45465,
+      "hashed": "cynthia-shell.d9dd4ec510.css",
+      "sha256": "ec589f808fb75dfd79313abd917e3ef0ca7e16c61889212345844bdf8aca81f5",
+      "minifiedSha256": "d9dd4ec510cffd0b5a30c37cb7d6baf6a7644bf239e81aaeb8381577b3449276",
+      "bytes": 255335,
+      "brBytes": 36535,
+      "gzipBytes": 45485,
       "budget": 296960,
       "withinBudget": true,
-      "cspHash": "'sha256-iJAG7NS1RT1IUrJx1pFimdGD/z8RmeyXFCOQsVJT0cs='"
+      "cspHash": "'sha256-2d1OxRDP/QtaMMN8t9a69qdkS/I56BquuDgVd7NEknY='"
     },
     "shellJs": {
       "source": "src/core.js#APP_JS+IP_CHIP_JS+PREMIUM_JS",
@@ -103,5 +103,5 @@
     "toolbarJs": true
   },
   "version": "6.0.0",
-  "revision": "19e2874f"
+  "revision": "3b14ddeb"
 }

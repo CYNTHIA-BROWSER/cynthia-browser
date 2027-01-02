@@ -6455,9 +6455,11 @@ html.cyn-lowpower .browser-chrome,html.cyn-lowpower .b-modal-card,html.cyn-lowpo
 @keyframes cAuroraSway{0%{transform:translate3d(-1.4%,-.8%,0) scale(1.04)}100%{transform:translate3d(1.4%,.8%,0) scale(1.07)}}
 body.browser-body{
   background-color:#03050b;
-  background-image:radial-gradient(900px 620px at 14% 0%,rgba(86,72,170,.17),transparent 62%),radial-gradient(900px 620px at 86% 8%,rgba(38,96,150,.14),transparent 62%),linear-gradient(180deg,#05070f 0%,#03050b 58%,#04060c 100%);
-  background-size:100% 100%,100% 100%,100% 100%;
+  background-image:radial-gradient(900px 620px at 14% 0%,rgba(86,72,170,.17),transparent 62%),radial-gradient(900px 620px at 86% 8%,rgba(38,96,150,.14),transparent 62%),radial-gradient(620px 380px at 50% 42%,rgba(123,112,255,.12),transparent 68%),radial-gradient(460px 320px at 18% 82%,rgba(56,132,190,.09),transparent 70%),linear-gradient(180deg,#05070f 0%,#03050b 58%,#04060c 100%);
+  background-size:100% 100%,100% 100%,100% 100%,100% 100%,100% 100%;
 }
+/* One continuous backdrop behind the chrome and page: no overlay seam at the toolbar edge */
+.cosmic::before,.newtab-view::before,html.px-frame body::before{display:none!important}
 /* Light and dark share the same cosmic backdrop inside the browser, so its chrome uses the dark palette too */
 html[data-resolved-theme="light"] body.browser-body{
   color-scheme:dark;
