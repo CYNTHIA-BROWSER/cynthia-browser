@@ -6493,7 +6493,7 @@ html.px-frame .c-stars-frame{position:fixed;inset:0;width:100vw;height:100vh;poi
 html.px-frame .bg-aurora{opacity:.22!important}
 .browser:not(.has-page) .browser-start{overflow:hidden!important;overscroll-behavior:none;background:transparent;touch-action:manipulation}
 .browser-start .start-greet,.browser-start .start-clock{display:none!important}
-.c-stars{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;opacity:.95}
+.c-stars{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:1;opacity:.95}
 .cosmic{position:relative;z-index:2;height:100%;min-height:0;display:flex;flex-direction:column;color:#f4f5ff;font-family:var(--font);overflow:hidden}
 .cosmic::before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(620px 380px at 50% 42%,rgba(123,112,255,.12),transparent 68%),radial-gradient(460px 320px at 18% 82%,rgba(56,132,190,.09),transparent 70%),linear-gradient(180deg,rgba(8,11,24,.22),transparent 28%,transparent 72%,rgba(3,5,11,.55))}
 .c-nav{position:relative;z-index:40;flex:none;margin:clamp(6px,1.4vh,12px) auto 0;width:min(1060px,calc(100% - 28px));display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:999px;background:rgba(8,11,22,.66);border:1px solid rgba(160,175,255,.14);-webkit-backdrop-filter:blur(26px) saturate(160%);backdrop-filter:blur(26px) saturate(160%);box-shadow:0 20px 54px -30px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.08)}
@@ -12698,7 +12698,8 @@ function cMountStars(cv,doc,win,standalone){
     };
   }
   function topClip(){
-    if(!standalone||cv.id!=='b-shell-stars')return 0;
+    if(cv.id!=='b-shell-stars'&&cv.id!=='c-stars')return 0;
+    if(!standalone&&cv.id!=='c-stars')return 0;
     var ch=doc.querySelector('.browser-chrome');
     if(!ch)return 0;
     try{var cs=win.getComputedStyle?win.getComputedStyle(ch):null;if(cs&&(cs.display==='none'||cs.visibility==='hidden'))return 0;}catch(e){}
@@ -12751,8 +12752,10 @@ function cMountStars(cv,doc,win,standalone){
     var ptrIn=ptr.active&&ptr.y>=clipTop;
     // background stars stay fixed in their own area; only the nearby links react to the cursor
     for(var i=0;i<stars.length;i++){
-      var st=stars[i];var tw=0.45+0.55*(0.5+0.5*Math.sin(now*0.001*st.s+st.p));
-      if(!reduce){st.x+=st.dx;st.y+=st.dy;if(st.x<-2)st.x=W+2;if(st.x>W+2)st.x=-2;if(st.y<-2)st.y=H+2;if(st.y>H+2)st.y=-2;}
+      var st=stars[i];
+      var inTopbar=clipTop>0&&st.y<clipTop;
+      var tw=inTopbar?0.62:(0.45+0.55*(0.5+0.5*Math.sin(now*0.001*st.s+st.p)));
+      if(!reduce&&!inTopbar){st.x+=st.dx;st.y+=st.dy;if(st.x<-2)st.x=W+2;if(st.x>W+2)st.x=-2;if(st.y<-2)st.y=H+2;if(st.y>H+2)st.y=-2;}
       var sx=st.x,sy=st.y;
       var near=0;
       if(ptrIn&&sy>=clipTop){
